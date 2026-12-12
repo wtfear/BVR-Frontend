@@ -2,13 +2,15 @@ import { lazy, Suspense } from 'react';
 import { SkeletonCard } from '../../components/ui/StatePrimitives';
 import { CustomerCartProvider } from './CustomerCartContext';
 import { CustomerMenuPage } from './CustomerMenuPage';
-import type { CustomerStubView } from './CustomerStubPages';
+import type { LegalPageView } from './LegalPages';
 
 export type CustomerRouteView =
   | 'menu'
   | 'checkout'
   | 'order-return'
-  | CustomerStubView;
+  | 'order-tracker'
+  | 'doorstep-pay'
+  | LegalPageView;
 
 interface CustomerPortalProps {
   view: CustomerRouteView;
@@ -21,8 +23,14 @@ const CheckoutPage = lazy(() =>
 const OrderReturnPage = lazy(() =>
   import('./OrderReturnPage').then((m) => ({ default: m.OrderReturnPage })),
 );
-const CustomerStubPage = lazy(() =>
-  import('./CustomerStubPages').then((m) => ({ default: m.CustomerStubPage })),
+const OrderTrackerPage = lazy(() =>
+  import('./OrderTrackerPage').then((m) => ({ default: m.OrderTrackerPage })),
+);
+const DoorstepPayPage = lazy(() =>
+  import('./DoorstepPayPage').then((m) => ({ default: m.DoorstepPayPage })),
+);
+const LegalPages = lazy(() =>
+  import('./LegalPages').then((m) => ({ default: m.LegalPages })),
 );
 
 function CustomerSubFallback() {
@@ -46,8 +54,12 @@ export default function CustomerPortal({ view, orderId }: CustomerPortalProps) {
             <CheckoutPage />
           ) : view === 'order-return' ? (
             <OrderReturnPage />
+          ) : view === 'order-tracker' ? (
+            <OrderTrackerPage orderId={orderId ?? ''} />
+          ) : view === 'doorstep-pay' ? (
+            <DoorstepPayPage />
           ) : (
-            <CustomerStubPage view={view} orderId={orderId} />
+            <LegalPages view={view} />
           )}
         </Suspense>
       )}

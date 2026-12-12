@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { apiClient } from '../../api/client';
 import type {
+  CustomerMeResponse,
   MenuItem,
   MenuResponse,
   MenuVariant,
@@ -29,6 +30,10 @@ import {
 } from './format';
 import { PortionSheet } from './PortionSheet';
 
+const MyOrdersDrawer = lazy(() =>
+  import('./MyOrdersDrawer').then((m) => ({ default: m.MyOrdersDrawer })),
+);
+
 export function CustomerMenuPage() {
   const { locale, t, pickText } = useI18n();
   const copy = CUSTOMER_COPY[locale];
@@ -44,6 +49,8 @@ export function CustomerMenuPage() {
   const [availability, setAvailability] = useState<StoreAvailabilityResponse | null>(null);
   const [menu, setMenu] = useState<MenuResponse | null>(null);
   const [primaryZone, setPrimaryZone] = useState<PublicZone | null>(null);
+  const [customerMe, setCustomerMe] = useState<CustomerMeResponse | null>(null);
+  const [ordersOpen, setOrdersOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<{ code?: string; message: string } | null>(null);
   const [isOnline, setIsOnline] = useState(
@@ -71,14 +78,18 @@ export function CustomerMenuPage() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [availRes, menuRes, zonesRes] = await Promise.all([
-        apiClient.get<StoreAvailabilityResponse>('/store/availability'),
-        apiClient.get<MenuResponse>('/menu'),
-        apiClient.get<ZonesResponse>('/zones').catch(() => ({ zones: [] })),
+      const [availRes, menuRes, zonesRes, meRes] = await Promise.all([
+        apiClient.get<StoreAvailabilityResponse>('/store/availability', { staffAuth: false }),
+        apiClient.get<MenuResponse>('/menu', { staffAuth: false }),
+        apiClient.get<ZonesResponse>('/zones', { staffAuth: false }).catch(() => ({ zones: [] })),
+        apiClient
+          .get<CustomerMeResponse>('/customer/me', { staffAuth: false })
+          .catch(() => null),
       ]);
       setAvailability(availRes);
       setMenu(menuRes);
       setMenuVersion(menuRes.menu_version);
+      setCustomerMe(meRes);
       if (zonesRes.zones.length > 0) {
         setPrimaryZone(zonesRes.zones[0] ?? null);
       }
@@ -201,19 +212,31 @@ export function CustomerMenuPage() {
             </div>
           </div>
 
-          <div className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-royal-ivory tabular-nums">
-            <span
-              className={`h-2 w-2 rounded-full shrink-0 ${
-                checkoutAllowed ? 'bg-veg-green' : 'bg-non-veg-red'
-              }`}
-              aria-hidden="true"
-            />
-            <span>
-              {checkoutAllowed ? copy.openBadge : copy.closedLabel} · {etaMinutes} min
-              {freeThresholdPaise !== null
-                ? ` · ${copy.freeDeliveryTag} ${formatInr(freeThresholdPaise)}+`
-                : ''}
-            </span>
+          <div className="mt-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-royal-ivory tabular-nums">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span
+                className={`h-2 w-2 rounded-full shrink-0 ${
+                  checkoutAllowed ? 'bg-veg-green' : 'bg-non-veg-red'
+                }`}
+                aria-hidden="true"
+              />
+              <span>
+                {checkoutAllowed ? copy.openBadge : copy.closedLabel} · {etaMinutes} min
+                {freeThresholdPaise !== null
+                  ? ` · ${copy.freeDeliveryTag} ${formatInr(freeThresholdPaise)}+`
+                  : ''}
+              </span>
+            </div>
+
+            {customerMe ? (
+              <button
+                type="button"
+                onClick={() => setOrdersOpen(true)}
+                className="shrink-0 rounded-full border border-antique-gold/60 px-2.5 py-0.5 text-[11px] font-bold text-champagne-gold hover:bg-white/10"
+              >
+                {locale === 'te' ? 'నా ఆర్డర్లు' : 'My Orders'}
+              </button>
+            ) : null}
           </div>
         </div>
       </header>
@@ -590,7 +613,37 @@ export function CustomerMenuPage() {
             ))
           )}
         </main>
+
+        {/* KYC & Legal Footer */}
+        <footer className="mt-8 border-t border-antique-gold/35 px-4 py-5 text-center text-[11px] text-muted-ink space-y-2">
+          <p className="m-0 font-semibold text-dark-espresso">
+            {t('restaurantName')} · {t('locationTag')}
+          </p>
+          <nav aria-label="Legal policies" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+            <Link href="/about" className="text-muted-ink hover:text-dark-espresso">
+              About
+            </Link>
+            <Link href="/contact" className="text-muted-ink hover:text-dark-espresso">
+              Contact
+            </Link>
+            <Link href="/privacy-policy" className="text-muted-ink hover:text-dark-espresso">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="text-muted-ink hover:text-dark-espresso">
+              Terms
+            </Link>
+            <Link href="/refund-policy" className="text-muted-ink hover:text-dark-espresso">
+              Refund Policy
+            </Link>
+          </nav>
+        </footer>
       </div>
+
+      {customerMe && ordersOpen ? (
+        <Suspense fallback={null}>
+          <MyOrdersDrawer open={ordersOpen} onClose={() => setOrdersOpen(false)} />
+        </Suspense>
+      ) : null}
 
       {/* 5. Single Floating Dark Espresso Checkout Dock (no bottom tab bar) */}
       {totalCount > 0 && checkoutAllowed ? (
