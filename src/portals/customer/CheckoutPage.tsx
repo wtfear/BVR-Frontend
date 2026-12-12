@@ -181,9 +181,11 @@ export function CheckoutPage() {
           );
           setSummary(nextSummary);
           setMenuVersion(nextSummary.menu_version);
-          setUnavailableIds([]);
-          setMovShortfallPaise(null);
-          if (!preserveError) setErrorBox(null);
+          if (!preserveError) {
+            setUnavailableIds([]);
+            setMovShortfallPaise(null);
+            setErrorBox(null);
+          }
         } catch (err) {
           if (err instanceof ApiClientError && err.code === 'SESSION_EXPIRED') {
             setDetailsResult(null);
@@ -202,9 +204,11 @@ export function CheckoutPage() {
             );
             setSummary(retried);
             setMenuVersion(retried.menu_version);
-            setUnavailableIds([]);
-            setMovShortfallPaise(null);
-            if (!preserveError) setErrorBox(null);
+            if (!preserveError) {
+              setUnavailableIds([]);
+              setMovShortfallPaise(null);
+              setErrorBox(null);
+            }
             return;
           }
           throw err;
@@ -561,7 +565,15 @@ export function CheckoutPage() {
         prepaidKeyRef.current = null;
       }
       if (err instanceof ApiClientError) {
-        if (err.code === 'PRICE_OR_ZONE_CHANGED' || err.code === 'ITEM_OUT_OF_STOCK') {
+        if (err.code === 'ITEM_OUT_OF_STOCK') {
+          const ids = Array.isArray(err.details?.unavailable_variant_ids)
+            ? (err.details.unavailable_variant_ids as string[])
+            : [];
+          if (ids.length > 0) setUnavailableIds(ids);
+          setStep('details');
+          setDetailsResult(null);
+          void ensureSessionAndSyncCart(sid, false, true);
+        } else if (err.code === 'PRICE_OR_ZONE_CHANGED') {
           setStep('details');
           setDetailsResult(null);
           void ensureSessionAndSyncCart(sid, false, true);
@@ -634,7 +646,15 @@ export function CheckoutPage() {
       if (err instanceof ApiClientError) {
         if (err.code === 'TURNSTILE_FAILED') {
           setTurnstileResetKey((k) => k + 1);
-        } else if (err.code === 'PRICE_OR_ZONE_CHANGED' || err.code === 'ITEM_OUT_OF_STOCK') {
+        } else if (err.code === 'ITEM_OUT_OF_STOCK') {
+          const ids = Array.isArray(err.details?.unavailable_variant_ids)
+            ? (err.details.unavailable_variant_ids as string[])
+            : [];
+          if (ids.length > 0) setUnavailableIds(ids);
+          setStep('details');
+          setDetailsResult(null);
+          void ensureSessionAndSyncCart(sid, false, true);
+        } else if (err.code === 'PRICE_OR_ZONE_CHANGED') {
           setStep('details');
           setDetailsResult(null);
           void ensureSessionAndSyncCart(sid, false, true);
@@ -680,7 +700,16 @@ export function CheckoutPage() {
         codOtpKeyRef.current = null;
       }
       if (err instanceof ApiClientError) {
-        if (err.code === 'ITEM_OUT_OF_STOCK' || err.code === 'PRICE_OR_ZONE_CHANGED') {
+        if (err.code === 'ITEM_OUT_OF_STOCK') {
+          const ids = Array.isArray(err.details?.unavailable_variant_ids)
+            ? (err.details.unavailable_variant_ids as string[])
+            : [];
+          if (ids.length > 0) setUnavailableIds(ids);
+          setStep('details');
+          setDetailsResult(null);
+          setCodOtpPending(false);
+          void ensureSessionAndSyncCart(sid, false, true);
+        } else if (err.code === 'PRICE_OR_ZONE_CHANGED') {
           setStep('details');
           setDetailsResult(null);
           setCodOtpPending(false);

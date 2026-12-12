@@ -1,0 +1,494 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiClientError, apiClient } from '../api/client';
+import type { AdminMenuResponse, AdminZonesResponse, PrintSlipConfig } from '../api/types';
+import { I18nProvider } from '../i18n/I18nProvider';
+import { AdminCustomersPage } from '../portals/admin/AdminCustomersPage';
+import { AdminHealthSecurityPage } from '../portals/admin/AdminHealthSecurityPage';
+import { AdminMenuPage } from '../portals/admin/AdminMenuPage';
+import { AdminRefundsPage } from '../portals/admin/AdminRefundsPage';
+import { AdminZonesPage } from '../portals/admin/AdminZonesPage';
+import { AdminProvider } from '../portals/admin/AdminContext';
+import { validatePrintSlipConfig } from '../portals/admin/adminUtils';
+import * as sseModule from '../api/sse';
+
+function makeValidSlip(): PrintSlipConfig {
+  return {
+    bill: {
+      header_name: 'BANGARU VAKILI - NAGARAJU RESTAURANT',
+      address_line: 'Shivaji Nagar, Nalgonda 508001',
+      phone_line: 'Support: 90000 00000',
+      support_url: 'https://order.nagarajurestaurant.in',
+      footer_lines: ['Thank you for ordering direct!'],
+      show_note: true,
+      show_landmark: true,
+    },
+    kot: {
+      title: 'KITCHEN ORDER TICKET',
+      footer_line: 'CHECK ITEMS BEFORE PACKING',
+      buzzer: { beeps: 2, length: 3 },
+      copies: 1,
+    },
+  };
+}
+
+function mockAdminSse() {
+  vi.spyOn(sseModule, 'createSseClient').mockReturnValue({
+    getSnapshot: () => ({
+      state: 'connected',
+      lastEventAt: Date.now(),
+      lastEventSeq: '1',
+      reconnectAttempts: 0,
+    }),
+    onStateChange: (cb: (s: sseModule.SseStateSnapshot) => void) => {
+      cb({ state: 'connected', lastEventAt: Date.now(), lastEventSeq: '1', reconnectAttempts: 0 });
+      return () => {};
+    },
+    subscribe: () => () => {},
+    reconnect: vi.fn(),
+    close: vi.fn(),
+  } as unknown as sseModule.BvrSseClient);
+}
+
+const ADMIN_STAFF = {
+  id: 'adm-1',
+  name: 'Nagaraju Owner',
+  role: 'ADMIN' as const,
+  is_on_duty: true,
+  phone_e164: '+919848000001',
+  pin_change_required: false,
+};
+
+function makeAdminMenu(): AdminMenuResponse {
+  return {
+    menu_version: 18,
+    categories: [
+      {
+        id: 'cat-1',
+        slug: 'biryanis',
+        name: 'Biryanis',
+        name_te: 'బిర్యానీలు',
+        sort_order: 1,
+        is_available: true,
+        archived_at: null,
+        items: [
+          {
+            id: 'item-1',
+            category_id: 'cat-1',
+            sku: 'CDB',
+            name: 'Chicken Dum Biryani',
+            name_te: 'చికెన్ దమ్ బిర్యానీ',
+            description: 'Classic Nalgonda dum biryani',
+            description_te: null,
+            diet_type: 'NON_VEG',
+            prep_time_min: 20,
+            packaging_fee_paise: 1000,
+            allergens: [],
+            image_url: null,
+            sort_order: 1,
+            is_available: true,
+            archived_at: null,
+            price_paise: 29000,
+            variants: [
+              {
+                id: 'var-1',
+                sku_suffix: 'FULL',
+                label: 'Full',
+                label_te: 'ఫుల్',
+                price_paise: 29000,
+                is_default: true,
+                sort_order: 1,
+                is_available: true,
+                archived_at: null,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', () => {
+  beforeEach(() => {
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    {
+      name: 'valid English ASCII config passes',
+      mutate: (c: PrintSlipConfig) => c,
+      expectError: false,
+    },
+    {
+      name: 'rejects Telugu / non-ASCII on bill header',
+      mutate: (c: PrintSlipConfig) => {
+        c.bill.header_name = 'బంగారు వాకిలి';
+      },
+      expectError: true,
+    },
+    {
+      name: 'rejects leading/trailing whitespace in bill field',
+      mutate: (c: PrintSlipConfig) => {
+        c.bill.address_line = '  Shivaji Nagar Nalgonda  ';
+      },
+      expectError: true,
+    },
+    {
+      name: 'rejects statutory bill keyword FSSAI/GSTIN/TAX INVOICE/PREPAID/COLLECT',
+      mutate: (c: PrintSlipConfig) => {
+        c.bill.footer_lines = ['TAX INVOICE PREPAID COLLECT'];
+      },
+      expectError: true,
+    },
+    {
+      name: 'rejects rupee prices on KOT line',
+      mutate: (c: PrintSlipConfig) => {
+        c.kot.title = 'Rs 290 Biryani';
+      },
+      expectError: true,
+    },
+    {
+      name: 'rejects 10-digit phone leak on KOT footer',
+      mutate: (c: PrintSlipConfig) => {
+        c.kot.footer_line = 'Call 9848012345';
+      },
+      expectError: true,
+    },
+  ])('validatePrintSlipConfig: $name', ({ mutate, expectError }) => {
+    const cfg = makeValidSlip();
+    mutate(cfg);
+    const errors = validatePrintSlipConfig(cfg);
+    if (expectError) {
+      expect(errors.length).toBeGreaterThan(0);
+    } else {
+      expect(errors).toEqual([]);
+    }
+  });
+
+  it('Menu enforces 1 default variant on #57 create, omits variants on #58 patch, uploads FormData via #63, and runs idempotent #64 bulk import', async () => {
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (path === '/admin/menu') return Promise.resolve(makeAdminMenu());
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    const postSpy = vi.spyOn(apiClient, 'post').mockImplementation((path) => {
+      if (path === '/admin/menu/items') return Promise.resolve({ id: 'item-new' });
+      if (path === '/admin/menu/bulk-import') {
+        return Promise.resolve({
+          categories_upserted: 1,
+          items_upserted: 2,
+          variants_upserted: 4,
+          menu_version: 19,
+        });
+      }
+      throw new Error(`Unexpected POST ${path}`);
+    });
+
+    const patchSpy = vi.spyOn(apiClient, 'patch').mockResolvedValue({ ok: true });
+    const uploadSpy = vi
+      .spyOn(apiClient, 'upload')
+      .mockResolvedValue({ image_url: 'https://r2.example/item-1.webp' });
+
+    // Mock Image & URL.createObjectURL so prepareMenuWebpUpload processes WebP cleanly in jsdom
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: () => 'blob:mock-webp',
+      revokeObjectURL: vi.fn(),
+    });
+    class MockImage {
+      width = 800;
+      height = 600;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_v: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal('Image', MockImage);
+
+    const user = userEvent.setup();
+    render(
+      <I18nProvider>
+        <AdminMenuPage />
+      </I18nProvider>,
+    );
+
+    await screen.findByText(/menu_version: v18/i);
+
+    // #58 PATCH item omits variants key strictly
+    const nameInput = screen.getByLabelText('Name (EN)');
+    await waitFor(() => expect(nameInput).toHaveValue('Chicken Dum Biryani'));
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Royal Chicken Biryani');
+    await user.click(screen.getByRole('button', { name: /Save Dish Changes \(#58\)/i }));
+    await waitFor(() => expect(patchSpy).toHaveBeenCalled());
+    const patchBody = patchSpy.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(patchBody).toEqual({ name: 'Royal Chicken Biryani' });
+    expect('variants' in patchBody).toBe(false);
+
+    // #63 FormData image upload
+    const fileInput = screen.getByLabelText(/Upload Dish Photo/i);
+    const webpFile = new File(['RIFF....WEBP'], 'biryani.webp', { type: 'image/webp' });
+    await user.upload(fileInput, webpFile);
+    await waitFor(() =>
+      expect(uploadSpy).toHaveBeenCalledWith(
+        '/admin/menu/item-1/image',
+        expect.any(FormData),
+        { staffAuth: true },
+      ),
+    );
+
+    // #57 Create Dish always passes strictly 1 is_default: true variant
+    await user.click(screen.getByRole('button', { name: '+ Add Dish' }));
+    await user.type(screen.getByLabelText('Dish Name (EN)'), 'Paneer Dum Biryani');
+    await user.click(screen.getByRole('button', { name: '+ Variant' }));
+    const labelInputs = screen.getAllByPlaceholderText('Label');
+    await user.type(labelInputs[1]!, 'Half');
+    await user.click(screen.getByRole('button', { name: 'Create Dish' }));
+
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith(
+        '/admin/menu/items',
+        expect.objectContaining({ name: 'Paneer Dum Biryani' }),
+        { staffAuth: true },
+      ),
+    );
+    const createdPayload = postSpy.mock.calls.find(([p]) => p === '/admin/menu/items')?.[1] as {
+      variants: Array<{ is_default: boolean }>;
+    };
+    expect(createdPayload.variants.filter((v) => v.is_default)).toHaveLength(1);
+
+    // #64 Bulk Import JSON sends idempotent: true
+    await user.click(screen.getByRole('button', { name: /Bulk Import JSON \(#64\)/i }));
+    fireEvent.change(screen.getByPlaceholderText(/\{ "categories": \[\.\.\.\], "items": \[\.\.\.\] \}/i), {
+      target: { value: '{"categories":[],"items":[]}' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Run Idempotent Import' }));
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith(
+        '/admin/menu/bulk-import',
+        { categories: [], items: [] },
+        expect.objectContaining({ idempotent: true, staffAuth: true }),
+      ),
+    );
+  });
+
+  it('Zones (#65/#66) enforces RADIUS type and 100-25000m bounds; Refunds (#33/#34) sends idempotent PG & manual ARN', async () => {
+    mockAdminSse();
+
+    const emptyZones: AdminZonesResponse = { zones: [] };
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (path === '/store/availability') return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
+      if (path === '/admin/zones') return Promise.resolve(emptyZones);
+      if (path === '/refunds') {
+        return Promise.resolve({
+          refunds: [
+            {
+              refund_id: 'ref-1',
+              order_id: 'ord-1',
+              display_code: 'NLG-REF-1',
+              amount_paise: 54000,
+              status: 'QUEUED',
+              reason: 'STOCK_CONFLICT',
+              created_at: '2026-12-12T12:00:00Z',
+            },
+            {
+              refund_id: 'ref-2',
+              order_id: 'ord-2',
+              display_code: 'NLG-REF-2',
+              amount_paise: 43000,
+              status: 'GATEWAY_TIMEOUT',
+              reason: 'Counter Cancel',
+              created_at: '2026-12-12T12:00:00Z',
+            },
+          ],
+        });
+      }
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValue({
+      id: 'zone-1',
+      refund_id: 'ref-1',
+      cf_refund_id: 'cf-1',
+      status: 'CONFIRMED',
+    });
+
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <I18nProvider>
+        <AdminZonesPage />
+      </I18nProvider>,
+    );
+
+    await screen.findByText(/Create Radius Zone \(#65\)/i);
+    const radiusInput = screen.getByLabelText(/Radius \(100–25,000 m\)/i);
+    fireEvent.change(radiusInput, { target: { value: '50' } });
+    fireEvent.submit(radiusInput.closest('form')!);
+    expect(screen.getByText(/Radius must be an integer between 100m and 25,000m\./i)).toBeInTheDocument();
+
+    fireEvent.change(radiusInput, { target: { value: '5000' } });
+    fireEvent.submit(radiusInput.closest('form')!);
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith(
+        '/admin/zones',
+        expect.objectContaining({
+          zone_type: 'RADIUS',
+          geojson: expect.objectContaining({
+            geometry: expect.objectContaining({ type: 'Point' }),
+            properties: { radius_m: 5000 },
+          }),
+        }),
+        { staffAuth: true },
+      ),
+    );
+    unmount();
+
+    // Refunds #33 INSTANT + #34 Manual ARN
+    render(
+      <I18nProvider>
+        <AdminProvider staff={ADMIN_STAFF} logout={vi.fn()}>
+          <AdminRefundsPage />
+        </AdminProvider>
+      </I18nProvider>,
+    );
+
+    await screen.findByText('NLG-REF-1');
+    const execBtns = screen.getAllByRole('button', { name: /Execute PG \(#33\)/i });
+    await user.click(execBtns[0]!);
+    await user.click(screen.getByRole('radio', { name: /INSTANT/i }));
+    await user.click(screen.getByRole('button', { name: /Execute INSTANT Refund/i }));
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith(
+        '/refunds/ref-1/execute',
+        { refund_speed: 'INSTANT' },
+        expect.objectContaining({ idempotent: true, staffAuth: true }),
+      ),
+    );
+
+    const manualBtns = screen.getAllByRole('button', { name: /Manual ARN \(#34\)/i });
+    await user.click(manualBtns[1]!);
+    await user.type(await screen.findByPlaceholderText(/ARN6344019/), 'ARN8899001');
+    await user.click(screen.getByRole('button', { name: /Mark MANUAL_DASHBOARD_CONFIRMED/i }));
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith(
+        '/refunds/ref-2/manual-confirm',
+        expect.objectContaining({ refund_arn: 'ARN8899001' }),
+        expect.objectContaining({ idempotent: true, staffAuth: true }),
+      ),
+    );
+  });
+
+  it('Customers uses POST body for A-8 lookup and locks #76 until ANONYMIZE typed; Health handles 404/501 cleanly and gates Recovery Codes behind 6-digit OTP', async () => {
+    const getSpy = vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (path === '/admin/health') {
+        return Promise.reject(new ApiClientError(501, 'NOT_IMPLEMENTED', 'Health route pending'));
+      }
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    const postSpy = vi.spyOn(apiClient, 'post').mockImplementation((path) => {
+      if (path === '/admin/customers') {
+        return Promise.resolve({
+          customers: [
+            {
+              id: 'cust-42',
+              name: 'Venkat Rao',
+              phone_e164: '+919848012345',
+              delivered_orders_count: 5,
+              total_spent_paise: 245000,
+              cod_eligible: true,
+            },
+          ],
+        });
+      }
+      if (path === '/admin/customers/cust-42/anonymize') {
+        return Promise.resolve({
+          customer_id: 'cust-42',
+          anonymized_at: '2026-12-12T12:30:00Z',
+          orders_scrubbed: 5,
+        });
+      }
+      if (path === '/admin/security/recovery-codes') {
+        return Promise.resolve({ challenge_id: 'sec-chal-1' });
+      }
+      if (path === '/admin/security/recovery-codes/confirm') {
+        return Promise.resolve({
+          codes: ['BV8K-492M', 'BV3P-718Q'],
+        });
+      }
+      throw new Error(`Unexpected POST ${path}`);
+    });
+
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <I18nProvider>
+        <AdminCustomersPage />
+      </I18nProvider>,
+    );
+
+    await user.type(
+      screen.getByPlaceholderText(/Exact mobile \(\+91XXXXXXXXXX\) or order code/i),
+      '9848012345',
+    );
+    await user.click(screen.getByRole('button', { name: 'Lookup Customer' }));
+
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith(
+        '/admin/customers',
+        { action: 'LOOKUP', query: '9848012345' },
+        { staffAuth: true },
+      ),
+    );
+    expect(getSpy).not.toHaveBeenCalled();
+
+    await screen.findByText(/Mobile: \+919848012345/i);
+    await user.click(screen.getByRole('button', { name: /Anonymize Customer PII \(#76\)/i }));
+
+    const confirmAnon = screen.getByRole('button', { name: 'Confirm Irreversible Erasure' });
+    expect(confirmAnon).toBeDisabled();
+    await user.type(screen.getByPlaceholderText('ANONYMIZE'), 'anonymize');
+    expect(confirmAnon).toBeDisabled();
+    await user.clear(screen.getByPlaceholderText('ANONYMIZE'));
+    await user.type(screen.getByPlaceholderText('ANONYMIZE'), 'ANONYMIZE');
+    expect(confirmAnon).toBeEnabled();
+    await user.click(confirmAnon);
+
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith(
+        '/admin/customers/cust-42/anonymize',
+        expect.objectContaining({ reason: expect.any(String) }),
+        expect.objectContaining({ idempotent: true, staffAuth: true }),
+      ),
+    );
+    unmount();
+
+    // 501 Health renders PendingEndpointNotice & Recovery Codes require 6-digit OTP step-up
+    render(
+      <I18nProvider>
+        <AdminHealthSecurityPage />
+      </I18nProvider>,
+    );
+
+    await screen.findByText(/Backend endpoint pending sync \(GET \/api\/admin\/health \(#77\)\)/i);
+    await user.click(screen.getByRole('button', { name: /Generate New 10 Codes \(Requires WA OTP\)/i }));
+
+    const otpInput = await screen.findByPlaceholderText('6-digit OTP');
+    await user.type(otpInput, '123456');
+    await user.click(screen.getByRole('button', { name: /Reveal 10 Recovery Codes \(A-22\)/i }));
+
+    expect(postSpy).toHaveBeenCalledWith(
+      '/admin/security/recovery-codes/confirm',
+      { challenge_id: 'sec-chal-1', otp: '123456' },
+      { staffAuth: true },
+    );
+    expect(await screen.findByText('BV8K-492M')).toBeInTheDocument();
+  });
+});

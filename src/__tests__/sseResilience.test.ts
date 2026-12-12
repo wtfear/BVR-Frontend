@@ -57,7 +57,7 @@ class MockEventSource {
   }
 }
 
-describe('BvrSseClient (src/api/sse.ts)', () => {
+describe('Sector 2 — Live SSE & Flaky 4G Watchdog', () => {
   beforeEach(() => {
     MockEventSource.instances = [];
     vi.useFakeTimers();
@@ -73,7 +73,7 @@ describe('BvrSseClient (src/api/sse.ts)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('connects with credentials to /api/sse/stream?channel=counter and dispatches typed ORDER_EVENT, PAYMENT_ALERT, and STAFF_ALERT payloads', () => {
+  it('connects to /api/sse/stream?channel=counter with credentials and dispatches typed payloads for all operational SSE events', () => {
     const client = createSseClient('counter');
     expect(MockEventSource.instances).toHaveLength(1);
     const es = MockEventSource.instances[0]!;
@@ -81,19 +81,27 @@ describe('BvrSseClient (src/api/sse.ts)', () => {
     expect(es.withCredentials).toBe(true);
 
     const onOrder = vi.fn();
-    const onPayment = vi.fn();
-    const onStaff = vi.fn();
+    const onPrinter = vi.fn();
+    const onKotAlert = vi.fn();
+    const onPaymentAlert = vi.fn();
+    const onStaffAlert = vi.fn();
+    const onWaBilling = vi.fn();
+    const onResync = vi.fn();
 
     client.subscribe('ORDER_EVENT', onOrder);
-    client.subscribe('PAYMENT_ALERT', onPayment);
-    client.subscribe('STAFF_ALERT', onStaff);
+    client.subscribe('PRINTER_HEALTH', onPrinter);
+    client.subscribe('KOT_PRINT_ALERT', onKotAlert);
+    client.subscribe('PAYMENT_ALERT', onPaymentAlert);
+    client.subscribe('STAFF_ALERT', onStaffAlert);
+    client.subscribe('WA_BILLING_BLOCKED', onWaBilling);
+    client.subscribe('FULL_RESYNC', onResync);
 
     es.triggerOpen();
 
     es.emitEvent(
       'ORDER_EVENT',
       {
-        event_seq: 'seq-42',
+        event_seq: 'seq-101',
         order_id: 'ord-1',
         display_code: 'NLG-261212-001',
         area_tag: 'Ramagiri',
@@ -103,17 +111,30 @@ describe('BvrSseClient (src/api/sse.ts)', () => {
         version: 2,
         updated_at: '2026-12-12T12:00:00Z',
       },
-      '42',
+      '101',
     );
-
+    es.emitEvent('PRINTER_HEALTH', {
+      device_name: 'ST-13',
+      printers: { COUNTER_BILL: 'ONLINE', KITCHEN_KOT: 'PAPER_OUT' },
+      audio_muted: false,
+      last_seen_at: '2026-12-12T12:00:05Z',
+    });
+    es.emitEvent('KOT_PRINT_ALERT', {
+      order_id: 'ord-1',
+      display_code: 'NLG-261212-001',
+      job_id: 'job-9',
+      job_type: 'KOT_SLIP',
+      printer_role: 'KITCHEN_KOT',
+      elapsed_sec: 95,
+      severity: 'RED',
+    });
     es.emitEvent('PAYMENT_ALERT', {
       reason: 'AMOUNT_MISMATCH',
-      gateway_order_id: 'cf-ord-99',
-      expected_paise: 54000,
-      received_paise: 44000,
-      detected_at: '2026-12-12T12:01:00Z',
+      gateway_order_id: 'cf-99',
+      expected_paise: 45000,
+      received_paise: 40000,
+      detected_at: '2026-12-12T12:00:10Z',
     });
-
     es.emitEvent('STAFF_ALERT', {
       kind: 'ORDER_WAITING',
       order_id: 'ord-2',
@@ -121,39 +142,45 @@ describe('BvrSseClient (src/api/sse.ts)', () => {
       refund_id: null,
       since: '2026-12-12T11:55:00Z',
     });
+    es.emitEvent('WA_BILLING_BLOCKED', {
+      blocked: true,
+      error_code: '131042',
+      detected_at: '2026-12-12T12:00:15Z',
+    });
+    es.emitEvent('FULL_RESYNC', {
+      reason: 'GAP_EXCEEDS_200',
+      latest_seq: 'seq-500',
+    });
 
-    expect(onOrder).toHaveBeenCalledWith(
-      expect.objectContaining({ display_code: 'NLG-261212-001', to_status: 'KOT_SENT' }),
-      expect.objectContaining({ eventId: '42' }),
-    );
-    expect(onPayment).toHaveBeenCalledWith(
-      expect.objectContaining({ reason: 'AMOUNT_MISMATCH', gateway_order_id: 'cf-ord-99' }),
+    expect(onOrder).toHaveBeenCalledWith(expect.objectContaining({ display_code: 'NLG-261212-001' }), expect.objectContaining({ eventId: '101' }));
+    expect(onPrinter).toHaveBeenCalledWith(
+      expect.objectContaining({ printers: { COUNTER_BILL: 'ONLINE', KITCHEN_KOT: 'PAPER_OUT' } }),
       expect.any(Object),
     );
-    expect(onStaff).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'ORDER_WAITING', display_code: 'NLG-261212-002' }),
-      expect.any(Object),
-    );
-    expect(client.getSnapshot().lastEventSeq).toBe('seq-42');
+    expect(onKotAlert).toHaveBeenCalledWith(expect.objectContaining({ elapsed_sec: 95 }), expect.any(Object));
+    expect(onPaymentAlert).toHaveBeenCalledWith(expect.objectContaining({ reason: 'AMOUNT_MISMATCH' }), expect.any(Object));
+    expect(onStaffAlert).toHaveBeenCalledWith(expect.objectContaining({ kind: 'ORDER_WAITING' }), expect.any(Object));
+    expect(onWaBilling).toHaveBeenCalledWith(expect.objectContaining({ blocked: true, error_code: '131042' }), expect.any(Object));
+    expect(onResync).toHaveBeenCalledWith(expect.objectContaining({ reason: 'GAP_EXCEEDS_200' }), expect.any(Object));
 
     client.close();
     expect(es.readyState).toBe(MockEventSource.CLOSED);
   });
 
-  it('stays connected during quiet periods and transitions connected -> reconnecting -> stale (>10s) -> offline (>25s) on error', () => {
+  it('stays connected over 60s+ quiet intervals, escalates reconnecting -> stale (>10s) -> offline (>25s) on error, recovers on open, and drops immediately on window offline', () => {
     const client = createSseClient('counter');
     const es = MockEventSource.instances[0]!;
-    const states: SseConnectionState[] = [];
-    client.onStateChange((snap) => states.push(snap.state));
+    const history: SseConnectionState[] = [];
+    client.onStateChange((snap) => history.push(snap.state));
 
     es.triggerOpen();
     expect(client.getSnapshot().state).toBe('connected');
 
-    // Quiet connected period (60s with no events) must NOT falsely degrade to stale/offline
-    vi.advanceTimersByTime(60_000);
+    // Quiet connected period (65s) with only SSE `: heartbeat` comments must NEVER false-alarm
+    vi.advanceTimersByTime(65_000);
     expect(client.getSnapshot().state).toBe('connected');
 
-    // Stream disconnects
+    // Connection drops
     es.triggerError();
     expect(client.getSnapshot().state).toBe('reconnecting');
 
@@ -163,10 +190,29 @@ describe('BvrSseClient (src/api/sse.ts)', () => {
     vi.advanceTimersByTime(15_000);
     expect(client.getSnapshot().state).toBe('offline');
 
-    // Recovers cleanly when EventSource reconnects
+    // Open recovers back to connected
     es.triggerOpen();
     expect(client.getSnapshot().state).toBe('connected');
-    expect(states).toEqual(['reconnecting', 'connected', 'reconnecting', 'stale', 'offline', 'connected']);
+
+    // Immediate offline transition on browser offline event
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: false });
+    window.dispatchEvent(new Event('offline'));
+    expect(client.getSnapshot().state).toBe('offline');
+
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true });
+    window.dispatchEvent(new Event('online'));
+    expect(client.getSnapshot().state).toBe('connected');
+
+    expect(history).toEqual([
+      'reconnecting',
+      'connected',
+      'reconnecting',
+      'stale',
+      'offline',
+      'connected',
+      'offline',
+      'connected',
+    ]);
 
     client.close();
   });

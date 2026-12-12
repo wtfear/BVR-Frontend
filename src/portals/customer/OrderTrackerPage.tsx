@@ -429,7 +429,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
     ? railSteps.findIndex((s) => s.key === publicStatus.public_stage)
     : -1;
 
-  const spacedPin = pinData ? pinData.delivery_pin.split('').join('  ') : '';
+  const spacedPin = pinData?.delivery_pin ? pinData.delivery_pin.split('').join('  ') : '';
 
   return (
     <div className="min-h-screen w-full bg-royal-ivory text-dark-espresso print:bg-white">

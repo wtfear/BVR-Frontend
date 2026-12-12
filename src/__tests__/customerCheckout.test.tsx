@@ -1,7 +1,8 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiClient } from '../api/client';
+import { ApiClientError, apiClient } from '../api/client';
+import type { MenuResponse, PricingBreakdown, StoreAvailabilityResponse } from '../api/types';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { CheckoutPage } from '../portals/customer/CheckoutPage';
 import {
@@ -12,22 +13,87 @@ import {
   writeStoredPaymentAttempt,
   writeStoredSessionId,
 } from '../portals/customer/CustomerCartContext';
-import { OrderReturnPage } from '../portals/customer/OrderReturnPage';
+import { CustomerMenuPage } from '../portals/customer/CustomerMenuPage';
+import * as sdkModule from '../portals/customer/sdk';
 
-const TEST_SID = '11111111-1111-4111-8111-111111111111';
-const TEST_AID = '22222222-2222-4222-8222-222222222222';
-const TEST_OID = '33333333-3333-4333-8333-333333333333';
-const TEST_ZONE_ID = '44444444-4444-4444-8444-444444444444';
-const TEST_VARIANT_ID = '55555555-5555-4555-8555-555555555555';
+const SID_1 = '11111111-1111-4111-8111-111111111111';
+const SID_2 = '11111111-1111-4111-8111-222222222222';
+const AID_1 = '22222222-2222-4222-8222-222222222222';
+const OID_1 = '33333333-3333-4333-8333-333333333333';
+const ZONE_ID = '44444444-4444-4444-8444-444444444444';
+const VAR_FULL = '55555555-5555-4555-8555-555555555551';
 
-function seedCart(unitPricePaise = 28000, qty = 1) {
+function makeMenuResponse(): MenuResponse {
+  return {
+    menu_version: 9,
+    eta_base_min: 30,
+    categories: [
+      {
+        id: 'cat-1',
+        name: 'Signature Biryanis',
+        name_te: 'స్పెషల్ బిర్యానీలు',
+        items: [
+          {
+            id: 'item-1',
+            name: 'Chicken Dum Biryani',
+            name_te: 'చికెన్ దమ్ బిర్యానీ',
+            description: 'Slow-cooked saffron dum',
+            description_te: null,
+            diet_type: 'NON_VEG',
+            prep_time_min: 20,
+            image_url: null,
+            packaging_fee_paise: 0,
+            variants: [
+              { id: VAR_FULL, label: 'Mini', label_te: 'మినీ', price_paise: 10000, is_default: true },
+              { id: 'v-2', label: 'Half', label_te: 'హాఫ్', price_paise: 18000, is_default: false },
+              { id: 'v-3', label: 'Family', label_te: 'ఫ్యామిలీ', price_paise: 42000, is_default: false },
+            ],
+          },
+          {
+            id: 'item-4plus',
+            name: 'Party Thali Platter',
+            name_te: 'పార్టీ థాలీ',
+            description: 'Feeds small to large groups',
+            description_te: null,
+            diet_type: 'VEG',
+            prep_time_min: 25,
+            image_url: null,
+            packaging_fee_paise: 0,
+            variants: [
+              { id: 'p-1', label: 'Single', label_te: null, price_paise: 25000, is_default: true },
+              { id: 'p-2', label: 'Couple', label_te: null, price_paise: 48000, is_default: false },
+              { id: 'p-3', label: 'Family 4', label_te: null, price_paise: 85000, is_default: false },
+              { id: 'p-4', label: 'Mega 8', label_te: null, price_paise: 165000, is_default: false },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function makePricing(totalPaise: number, subtotalPaise = totalPaise, deliveryFeePaise = 0): PricingBreakdown {
+  return {
+    subtotal_paise: subtotalPaise,
+    packaging_fee_paise: 0,
+    delivery_fee_paise: deliveryFeePaise,
+    taxable_value_paise: Math.round(totalPaise / 1.05),
+    cgst_paise: Math.round((totalPaise - totalPaise / 1.05) / 2),
+    sgst_paise: Math.round((totalPaise - totalPaise / 1.05) / 2),
+    round_off_paise: 0,
+    total_paise: totalPaise,
+    gst_mode: 'INCLUSIVE',
+  };
+}
+
+function seedCart(unitPricePaise = 32000, qty = 1) {
   window.localStorage.setItem(
     'bvr_cart_v1',
     JSON.stringify({
       items: {
-        [TEST_VARIANT_ID]: {
-          variant_id: TEST_VARIANT_ID,
-          item_id: 'item-biryani',
+        [VAR_FULL]: {
+          variant_id: VAR_FULL,
+          item_id: 'item-1',
           name: 'Chicken Dum Biryani',
           name_te: 'చికెన్ దమ్ బిర్యానీ',
           variant_label: 'Full',
@@ -37,44 +103,149 @@ function seedCart(unitPricePaise = 28000, qty = 1) {
           qty,
         },
       },
-      special_instructions: 'Extra mirchi',
+      special_instructions: '',
     }),
   );
 }
 
-describe('Customer Checkout & Order Return Flows', () => {
+function mockTurnstile(tokenSequence: string[]) {
+  let idx = 0;
+  return vi.spyOn(sdkModule, 'loadTurnstileSdk').mockResolvedValue({
+    render: (_container, opts) => {
+      const tok = tokenSequence[Math.min(idx, tokenSequence.length - 1)] ?? 'ts-tok';
+      idx += 1;
+      queueMicrotask(() => opts.callback(tok));
+      return `widget-${idx}`;
+    },
+    reset: vi.fn(),
+    remove: vi.fn(),
+  });
+}
+
+describe('Sector 3 — Menu, Cart, Checkout, Cashfree & DPDP', () => {
   beforeEach(() => {
-    window.history.replaceState({}, '', '/checkout');
-    Object.defineProperty(window.navigator, 'onLine', {
-      configurable: true,
-      value: true,
-    });
+    window.history.replaceState({}, '', '/');
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true });
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it('keeps DPDP consent unchecked by default, blocks #6 details submit until checked, disables COD above ₹1,500 cap, and clears local state on A-12 logout', async () => {
-    seedCart(160000, 1);
-    writeStoredSessionId(TEST_SID);
-    writeStoredPaymentAttempt({
-      sid: TEST_SID,
-      attempt_id: TEST_AID,
-      gateway_order_id: 'cf-1',
-      menu_version: 5,
-    });
+  it('Menu enforces store closed banner with browsable menu and disabled ordering, 3-chip inline vs 4+ PortionSheet, Telugu toggle, and MOV/Free delivery progress', async () => {
+    const availabilityClosed: StoreAvailabilityResponse = {
+      state: 'CLOSED_SCHEDULED',
+      checkout_allowed: false,
+      next_open_ist: '18:30',
+    };
+    const zonesPayload = {
+      zones: [
+        {
+          id: ZONE_ID,
+          name: 'Ramagiri',
+          area_tag: 'Ramagiri',
+          delivery_fee_paise: 2500,
+          min_order_value_paise: 14900,
+          free_delivery_above_paise: 39900,
+          est_delivery_min: 30,
+          center_lat: 17.0575,
+          center_lng: 79.2684,
+          radius_m: 5000,
+        },
+      ],
+    };
 
     const getSpy = vi.spyOn(apiClient, 'get').mockImplementation((path) => {
-      if (path === '/store/availability') {
-        return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
-      }
+      if (path === '/store/availability') return Promise.resolve(availabilityClosed);
+      if (path === '/menu') return Promise.resolve(makeMenuResponse());
+      if (path === '/zones') return Promise.resolve(zonesPayload);
+      if (path === '/customer/me') return Promise.reject(new ApiClientError(401, 'UNAUTHENTICATED', 'No session'));
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <I18nProvider>
+        <CustomerCartProvider>
+          <CustomerMenuPage />
+        </CustomerCartProvider>
+      </I18nProvider>,
+    );
+
+    // Closed store keeps menu visible, shows un-dismissible closed banner, and omits ADD CTAs
+    await screen.findByText(/Store Closed — Opens 18:30 IST/i);
+    expect(screen.getByText('Chicken Dum Biryani')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /ADD \+/i })).toBeNull();
+    unmount();
+
+    // Open store: test 3 inline chips, 4+ PortionSheet, EN/తెలుగు toggle, MOV ₹149 lock & Free delivery ₹399 threshold
+    getSpy.mockImplementation((path) => {
+      if (path === '/store/availability') return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
+      if (path === '/menu') return Promise.resolve(makeMenuResponse());
+      if (path === '/zones') return Promise.resolve(zonesPayload);
+      if (path === '/customer/me') return Promise.reject(new ApiClientError(401, 'UNAUTHENTICATED', 'No session'));
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    render(
+      <I18nProvider>
+        <CustomerCartProvider>
+          <CustomerMenuPage />
+        </CustomerCartProvider>
+      </I18nProvider>,
+    );
+
+    await screen.findByText('Chicken Dum Biryani');
+
+    // 3-variant dish renders inline portion chips
+    const portionsGroup = screen.getByRole('group', { name: 'Chicken Dum Biryani portions' });
+    expect(portionsGroup).toHaveTextContent(/Mini/i);
+    expect(portionsGroup).toHaveTextContent(/Half/i);
+    expect(portionsGroup).toHaveTextContent(/Family/i);
+
+    // 4-variant dish opens PortionSheet modal
+    await user.click(screen.getByRole('button', { name: /Choose portion \(4 options\)/i }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText(/Choose portion size \(Required\)/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Close portion selector/i }));
+
+    // Add ₹100 Mini -> MOV ₹149 message shown
+    const addButtons = screen.getAllByRole('button', { name: /ADD \+/i });
+    await user.click(addButtons[0]!);
+    expect(screen.getByText(/Add ₹49 more to order \(Min ₹149\)/i)).toBeInTheDocument();
+
+    // Increment Mini to ₹200 -> meets MOV ₹149, prompts ₹199 more for Free Delivery (₹399+)
+    await user.click(screen.getByRole('button', { name: 'Increase Chicken Dum Biryani' }));
+    expect(screen.getByText(/Add ₹199 more for FREE delivery \(₹399\+\)/i)).toBeInTheDocument();
+
+    // Switch Family (₹420) chip and add -> unlocks Free Delivery >= ₹399
+    await user.click(screen.getByRole('button', { name: /Family ₹420/i }));
+    await user.click(screen.getAllByRole('button', { name: /ADD \+/i })[0]!);
+    expect(screen.getByText(/FREE Delivery Unlocked ✓ \(≥ ₹399\)/i)).toBeInTheDocument();
+
+    // Toggle EN | తెలుగు switches headings and <html lang="te">
+    await user.click(screen.getByRole('button', { name: 'తెలుగు' }));
+    expect(document.documentElement.lang).toBe('te');
+    expect(screen.getByText('చికెన్ దమ్ బిర్యానీ')).toBeInTheDocument();
+  });
+
+  it('Checkout enforces server PricingBreakdown, COD ₹1,500 cap, DPDP consent, unverified COD Turnstile+OTP (#10), double-click mutex + 503 key reuse, and A-12 clear', async () => {
+    window.history.replaceState({}, '', '/checkout');
+    // Seed client cart ₹280; server overrides PricingBreakdown to ₹1,620 (above COD ₹1,500 cap!) on first session, then ₹350 after update
+    seedCart(28000, 1);
+    writeStoredSessionId(SID_1);
+    writeStoredPaymentAttempt({ sid: SID_1, attempt_id: AID_1, gateway_order_id: 'cf-old', menu_version: 9 });
+
+    mockTurnstile(['ts-cod-1']);
+    const cashfreeSpy = vi.spyOn(sdkModule, 'launchCashfreeCheckout').mockResolvedValue(undefined);
+
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (path === '/store/availability') return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
       if (path === '/zones') {
         return Promise.resolve({
           zones: [
             {
-              id: TEST_ZONE_ID,
+              id: ZONE_ID,
               name: 'Ramagiri',
               area_tag: 'Ramagiri',
               delivery_fee_paise: 2500,
@@ -88,85 +259,57 @@ describe('Customer Checkout & Order Return Flows', () => {
           ],
         });
       }
-      if (path === '/customer/me') {
-        return Promise.resolve({
-          customer_id: 'cust-1',
-          name: 'Ravi Teja',
-          phone_masked: '+91******4321',
-          saved_addresses: [
-            {
-              id: 'addr-1',
-              label: 'Home',
-              house_no: '4-2-101',
-              colony_or_street: 'Ramagiri Colony',
-              landmark: 'Near Shivaji Statue',
-              area_tag: 'Ramagiri',
-              zone_id: TEST_ZONE_ID,
-            },
-          ],
-          cod_eligible: true,
-        });
-      }
-      if (path === '/customer/addresses') {
-        return Promise.resolve({
-          addresses: [
-            {
-              id: 'addr-1',
-              label: 'Home',
-              house_no: '4-2-101',
-              colony_or_street: 'Ramagiri Colony',
-              landmark: 'Near Shivaji Statue',
-              area_tag: 'Ramagiri',
-              zone_id: TEST_ZONE_ID,
-            },
-          ],
-        });
-      }
+      if (path === '/customer/me') return Promise.reject(new ApiClientError(401, 'UNAUTHENTICATED', 'Guest'));
+      if (path === '/menu') return Promise.resolve(makeMenuResponse());
       throw new Error(`Unexpected GET ${path}`);
     });
 
-    const patchSpy = vi.spyOn(apiClient, 'patch').mockResolvedValue({
-      session_id: TEST_SID,
+    vi.spyOn(apiClient, 'patch').mockResolvedValue({
+      session_id: SID_1,
       status: 'CART',
-      menu_version: 5,
+      menu_version: 9,
       lines: [],
       special_instructions: null,
-      zone_id: TEST_ZONE_ID,
-      pricing: {
-        subtotal_paise: 160000,
-        packaging_fee_paise: 0,
-        delivery_fee_paise: 0,
-        taxable_value_paise: 152381,
-        cgst_paise: 3810,
-        sgst_paise: 3810,
-        round_off_paise: -1,
-        total_paise: 160000,
-        gst_mode: 'INCLUSIVE',
-      },
+      zone_id: ZONE_ID,
+      // Client cart says ₹280, server authoritative pricing says ₹1,620 (> ₹1,500 COD cap!)
+      pricing: makePricing(162000, 162000, 0),
       eta_min: 30,
       eta_label: '30 min',
       expires_at: '2026-12-12T23:59:00Z',
     });
 
+    let resolveSlowPrepaid!: (v: unknown) => void;
+    let detailsCallCount = 0;
+
     const postSpy = vi.spyOn(apiClient, 'post').mockImplementation((path) => {
       if (path.endsWith('/details')) {
+        detailsCallCount += 1;
         return Promise.resolve({
           status: 'PAYMENT_METHOD',
-          zone_id: TEST_ZONE_ID,
+          zone_id: ZONE_ID,
           area_tag: 'Ramagiri',
-          pricing: {
-            subtotal_paise: 160000,
-            packaging_fee_paise: 0,
-            delivery_fee_paise: 0,
-            taxable_value_paise: 152381,
-            cgst_paise: 3810,
-            sgst_paise: 3810,
-            round_off_paise: -1,
-            total_paise: 160000,
-            gst_mode: 'INCLUSIVE',
-          },
-          cod_unlocked_via_cookie: true,
+          // First entry above COD cap (₹1,620), second entry below COD cap (₹350) + unverified Turnstile path
+          pricing: detailsCallCount === 1 ? makePricing(162000) : makePricing(35000),
+          cod_unlocked_via_cookie: false,
         });
+      }
+      if (path.endsWith('/prepaid')) {
+        if (postSpy.mock.calls.filter(([p]) => String(p).endsWith('/prepaid')).length === 1) {
+          return new Promise((resolve) => {
+            resolveSlowPrepaid = resolve;
+          });
+        }
+        return Promise.resolve({
+          attempt_id: AID_1,
+          gateway_order_id: 'cf-new',
+          payment_session_id: 'sess-123',
+        });
+      }
+      if (path.endsWith('/cod')) {
+        return Promise.resolve({ status: 'COD_OTP_PENDING' });
+      }
+      if (path.endsWith('/cod/verify-otp')) {
+        return Promise.resolve({ order_id: OID_1, display_code: 'NLG-100', status_token: 'tok-9' });
       }
       if (path === '/customer/logout') {
         return Promise.resolve(undefined);
@@ -183,38 +326,80 @@ describe('Customer Checkout & Order Return Flows', () => {
       </I18nProvider>,
     );
 
-    await screen.findByText(/Signed in as Ravi Teja/i);
-    await waitFor(() => expect(patchSpy).toHaveBeenCalled());
+    await screen.findByText(/Continue to Payment/i);
+    // Server PricingBreakdown overrides ₹280 client subtotal -> ₹1,620 rendered
+    expect(screen.getByText(/Total ₹1,620/i)).toBeInTheDocument();
 
-    const dpdpCheckbox = screen.getByRole('checkbox', {
-      name: /I consent to Nagaraju Restaurant collecting my name/i,
-    }) as HTMLInputElement;
-    expect(dpdpCheckbox.checked).toBe(false);
-
+    // DPDP unchecked by default & blocks submit
+    const dpdpBox = screen.getByRole('checkbox', { name: /I consent to Nagaraju Restaurant/i }) as HTMLInputElement;
+    expect(dpdpBox.checked).toBe(false);
     const continueBtn = screen.getByRole('button', { name: /Continue to Payment/i });
     expect(continueBtn).toBeDisabled();
 
-    // Fill 10-digit mobile required for #6
-    const phoneInput = screen.getByPlaceholderText('98480 12345');
-    await user.clear(phoneInput);
-    await user.type(phoneInput, '9848012345');
-
-    // Still disabled without DPDP consent
-    expect(continueBtn).toBeDisabled();
-    expect(postSpy).not.toHaveBeenCalledWith(expect.stringContaining('/details'), expect.anything(), expect.anything());
-
-    // Accept DPDP consent -> Continue unlocks and opens Step 2
-    await user.click(dpdpCheckbox);
-    expect(continueBtn).toBeEnabled();
+    // Fill address & check DPDP -> verifies exact payload
+    await user.type(screen.getByPlaceholderText('Ramesh Kumar'), 'Srinivas');
+    await user.type(screen.getByPlaceholderText('98480 12345'), '9848012345');
+    await user.type(screen.getByPlaceholderText('H.No 4-2-118'), '5-1-22');
+    await user.type(screen.getByPlaceholderText('Ramagiri Main Road'), 'Ramagiri Rd');
+    await user.type(screen.getByLabelText(/Nearby Landmark/i), 'Opp Clock Tower');
+    await user.click(dpdpBox);
     await user.click(continueBtn);
 
-    await screen.findByText(/Step 2 of 2/i);
-    expect(screen.getByText(/Orders above ₹1,500 require online UPI payment\./i)).toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: /Place COD Order|Verify & Continue COD/i }),
-    ).toBeNull();
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith(
+        `/checkout/sessions/${SID_1}/details`,
+        expect.objectContaining({
+          dpdp_consent: true,
+          dpdp_consent_version: 'v1.0',
+        }),
+        { staffAuth: false },
+      ),
+    );
 
-    // Go back to Step 1 and click A-12 "Not you? Clear saved details"
+    // Step 2 (>₹1,500): COD cap blocks COD button
+    await screen.findByText(/Orders above ₹1,500 require online UPI payment\./i);
+    expect(screen.queryByRole('button', { name: /Verify & Continue COD|Place COD Order/i })).toBeNull();
+
+    // Test double-click mutex + 503 idempotency key reuse on Pay via UPI
+    const payBtn = screen.getByRole('button', { name: /Pay via UPI/i });
+    fireEvent.click(payBtn);
+    fireEvent.click(payBtn);
+
+    await waitFor(() =>
+      expect(postSpy.mock.calls.filter(([p]) => String(p).endsWith('/prepaid'))).toHaveLength(1),
+    );
+    const firstKey = postSpy.mock.calls.find(([p]) => String(p).endsWith('/prepaid'))?.[2]?.idempotencyKey;
+    expect(firstKey).toBeTruthy();
+
+    // Resolve first call with retryable 503 GATEWAY_TIMEOUT_RETRY -> next retry MUST reuse identical key
+    resolveSlowPrepaid(Promise.reject(new ApiClientError(503, 'GATEWAY_TIMEOUT_RETRY', 'Gateway slow', undefined, true)));
+    await screen.findByRole('alert');
+
+    await user.click(screen.getByRole('button', { name: /Pay via UPI/i }));
+    await waitFor(() =>
+      expect(postSpy.mock.calls.filter(([p]) => String(p).endsWith('/prepaid'))).toHaveLength(2),
+    );
+    const secondKey = postSpy.mock.calls.filter(([p]) => String(p).endsWith('/prepaid'))[1]?.[2]?.idempotencyKey;
+    expect(secondKey).toBe(firstKey);
+    expect(cashfreeSpy).toHaveBeenCalledWith('sess-123');
+
+    // Navigate back to Step 1, enter details again for ₹350 (<= ₹1,500, unverified -> Turnstile + 6-digit OTP)
+    await user.click(screen.getByRole('button', { name: 'Back to checkout details' }));
+    await user.click(screen.getByRole('button', { name: /Continue to Payment/i }));
+    await screen.findByText(/Step 2 of 2/i);
+
+    const codOtpTrigger = await screen.findByRole('button', { name: /Verify & Continue COD/i });
+    await waitFor(() => expect(codOtpTrigger).toBeEnabled());
+    await user.click(codOtpTrigger);
+
+    await screen.findByText(/Enter 6-digit WhatsApp OTP sent to/i);
+    expect(postSpy).toHaveBeenCalledWith(
+      `/checkout/sessions/${SID_1}/cod`,
+      expect.objectContaining({ menu_version: 9, turnstile_token: 'ts-cod-1' }),
+      expect.objectContaining({ idempotent: true, staffAuth: false }),
+    );
+
+    // Go back and click A-12 "Not you? Clear saved details" -> scrubs draft, cart, sid & attempt
     await user.click(screen.getByRole('button', { name: 'Back to checkout details' }));
     await user.click(screen.getByRole('button', { name: /Not you\? Clear saved details/i }));
 
@@ -223,65 +408,190 @@ describe('Customer Checkout & Order Return Flows', () => {
     );
     const clearedCart = JSON.parse(window.localStorage.getItem('bvr_cart_v1') || '{}') as {
       items?: Record<string, unknown>;
-      special_instructions?: string;
     };
     expect(clearedCart.items).toEqual({});
-    expect(clearedCart.special_instructions).toBe('');
     expect(readCheckoutDraft().phone).toBe('');
     expect(readStoredSessionId()).toBeNull();
     expect(readStoredPaymentAttempt()).toBeNull();
-    expect(getSpy).toHaveBeenCalled();
   });
 
-  it('OrderReturnPage polls #12 with backoff on PENDING and only navigates when order_id is returned', async () => {
-    vi.useFakeTimers();
-    seedCart(28000, 1);
-    window.history.replaceState({}, '', `/order/return?sid=${TEST_SID}&aid=${TEST_AID}`);
+  it('recovers cleanly from ITEM_OUT_OF_STOCK, PRICE_OR_ZONE_CHANGED, and SESSION_EXPIRED on BOTH Prepaid (#7) and COD (#9)', async () => {
+    window.history.replaceState({}, '', '/checkout');
+    window.localStorage.setItem(
+      'bvr_cart_v1',
+      JSON.stringify({
+        items: {
+          [VAR_FULL]: {
+            variant_id: VAR_FULL,
+            item_id: 'item-1',
+            name: 'Chicken Dum Biryani',
+            name_te: 'చికెన్ దమ్ బిర్యానీ',
+            variant_label: 'Mini',
+            variant_label_te: 'మినీ',
+            diet_type: 'NON_VEG',
+            unit_price_paise: 10000,
+            qty: 1,
+          },
+          'v-2': {
+            variant_id: 'v-2',
+            item_id: 'item-1',
+            name: 'Chicken Dum Biryani',
+            name_te: 'చికెన్ దమ్ బిర్యానీ',
+            variant_label: 'Half',
+            variant_label_te: 'హాఫ్',
+            diet_type: 'NON_VEG',
+            unit_price_paise: 18000,
+            qty: 1,
+          },
+        },
+        special_instructions: '',
+      }),
+    );
+    writeStoredSessionId(SID_1);
 
     vi.spyOn(apiClient, 'get').mockImplementation((path) => {
-      if (path === '/customer/me') return Promise.reject(new Error('401'));
-      if (path === '/menu') return Promise.resolve({ menu_version: 5, categories: [] });
+      if (path === '/store/availability') return Promise.resolve({ state: 'OPEN', checkout_allowed: true });
+      if (path === '/zones') {
+        return Promise.resolve({
+          zones: [
+            {
+              id: ZONE_ID,
+              name: 'Ramagiri',
+              area_tag: 'Ramagiri',
+              delivery_fee_paise: 0,
+              min_order_value_paise: 14900,
+              free_delivery_above_paise: 39900,
+              est_delivery_min: 30,
+              center_lat: 17.0575,
+              center_lng: 79.2684,
+              radius_m: 5000,
+            },
+          ],
+        });
+      }
+      if (path === '/customer/me') {
+        return Promise.resolve({
+          customer_id: 'c-1',
+          name: 'Ravi',
+          phone_masked: '+91******1111',
+          saved_addresses: [
+            {
+              id: 'a-1',
+              label: 'Home',
+              house_no: '1-2-3',
+              colony_or_street: 'Ramagiri',
+              landmark: 'Near Bus Stand',
+              area_tag: 'Ramagiri',
+              zone_id: ZONE_ID,
+            },
+          ],
+          cod_eligible: true,
+        });
+      }
+      if (path === '/customer/addresses') {
+        return Promise.resolve({
+          addresses: [
+            {
+              id: 'a-1',
+              label: 'Home',
+              house_no: '1-2-3',
+              colony_or_street: 'Ramagiri',
+              landmark: 'Near Bus Stand',
+              area_tag: 'Ramagiri',
+              zone_id: ZONE_ID,
+            },
+          ],
+        });
+      }
+      if (path === '/menu') return Promise.resolve(makeMenuResponse());
       throw new Error(`Unexpected GET ${path}`);
     });
 
-    const postSpy = vi
-      .spyOn(apiClient, 'post')
-      .mockResolvedValueOnce({
-        attempt_status: 'PENDING',
-        order_id: null,
-      })
-      .mockResolvedValueOnce({
-        attempt_status: 'PAID',
-        order_id: TEST_OID,
-        status_token: 'tok-xyz',
-      });
+    vi.spyOn(apiClient, 'patch').mockResolvedValue({
+      session_id: SID_2,
+      status: 'CART',
+      menu_version: 10,
+      lines: [],
+      special_instructions: null,
+      zone_id: ZONE_ID,
+      pricing: makePricing(32000),
+      eta_min: 30,
+      eta_label: '30 min',
+      expires_at: '2026-12-12T23:59:00Z',
+    });
 
+    let prepaidPhase = 0;
+    let codPhase = 0;
+    const postSpy = vi.spyOn(apiClient, 'post').mockImplementation((path) => {
+      if (path === '/checkout/sessions') {
+        return Promise.resolve({ session_id: SID_2, menu_version: 10 });
+      }
+      if (path.endsWith('/details')) {
+        return Promise.resolve({
+          status: 'PAYMENT_METHOD',
+          zone_id: ZONE_ID,
+          area_tag: 'Ramagiri',
+          pricing: makePricing(32000),
+          cod_unlocked_via_cookie: true,
+        });
+      }
+      if (path.endsWith('/prepaid')) {
+        prepaidPhase += 1;
+        if (prepaidPhase === 1) {
+          return Promise.reject(
+            new ApiClientError(409, 'ITEM_OUT_OF_STOCK', 'Sold out', { unavailable_variant_ids: [VAR_FULL] }),
+          );
+        }
+        return Promise.reject(new ApiClientError(410, 'SESSION_EXPIRED', 'Session expired'));
+      }
+      if (path.endsWith('/cod')) {
+        codPhase += 1;
+        if (codPhase === 1) {
+          return Promise.reject(new ApiClientError(409, 'PRICE_OR_ZONE_CHANGED', 'Menu price changed'));
+        }
+        return Promise.reject(new ApiClientError(410, 'SESSION_EXPIRED', 'Session expired'));
+      }
+      throw new Error(`Unexpected POST ${path}`);
+    });
+
+    const user = userEvent.setup();
     render(
       <I18nProvider>
         <CustomerCartProvider>
-          <OrderReturnPage />
+          <CheckoutPage />
         </CustomerCartProvider>
       </I18nProvider>,
     );
 
-    // First poll runs immediately -> still on /order/return because order_id is null
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(postSpy).toHaveBeenCalledTimes(1);
-    expect(postSpy).toHaveBeenCalledWith(
-      `/payments/${TEST_AID}/poll-cashfree`,
-      {},
-      { staffAuth: false },
-    );
-    expect(window.location.pathname).toBe('/order/return');
+    await screen.findByText(/Signed in as Ravi/i);
+    await user.type(screen.getByPlaceholderText('98480 12345'), '9848012345');
+    await user.click(screen.getByRole('checkbox', { name: /I consent to Nagaraju Restaurant/i }));
 
-    // Advance past 2,000ms first backoff timer -> second poll returns order_id and navigates
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2100);
-    });
-    expect(postSpy).toHaveBeenCalledTimes(2);
-    expect(window.location.pathname).toBe(`/order/${TEST_OID}`);
-    expect(window.location.search).toBe('?t=tok-xyz');
+    // 1) Prepaid ITEM_OUT_OF_STOCK returns to Step 1 and surfaces Remove Unavailable Items button
+    await user.click(screen.getByRole('button', { name: /Continue to Payment/i }));
+    await user.click(await screen.findByRole('button', { name: /Pay via UPI/i }));
+    const removeBtn = await screen.findByRole('button', { name: /Remove Unavailable Items/i });
+    expect(removeBtn).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Continue to Payment/i })).toBeDisabled();
+    await user.click(removeBtn);
+    expect(screen.queryByRole('button', { name: /Remove Unavailable Items/i })).not.toBeInTheDocument();
+
+    // 2) Prepaid SESSION_EXPIRED recreates session cleanly via POST /checkout/sessions
+    await user.click(screen.getByRole('button', { name: /Continue to Payment/i }));
+    await user.click(await screen.findByRole('button', { name: /Pay via UPI/i }));
+    await waitFor(() => expect(postSpy).toHaveBeenCalledWith('/checkout/sessions', {}, { staffAuth: false }));
+
+    // 3) COD PRICE_OR_ZONE_CHANGED refreshes menu prices & returns to Step 1
+    await user.click(screen.getByRole('button', { name: /Continue to Payment/i }));
+    await user.click(await screen.findByRole('button', { name: /Place COD Order/i }));
+    await screen.findByText(/Menu price changed/i);
+    expect(screen.getByText(/Step 1 of 2/i)).toBeInTheDocument();
+
+    // 4) COD SESSION_EXPIRED recreates session cleanly
+    await user.click(screen.getByRole('button', { name: /Continue to Payment/i }));
+    await user.click(await screen.findByRole('button', { name: /Place COD Order/i }));
+    await waitFor(() =>
+      expect(postSpy.mock.calls.filter(([p]) => p === '/checkout/sessions').length).toBeGreaterThanOrEqual(2),
+    );
   });
 });

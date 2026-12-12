@@ -314,7 +314,8 @@ export function CounterSettlementsPage() {
                     disabled={
                       submitting ||
                       selectedRider.pending_orders.length === 0 ||
-                      parsedActualPaise === null
+                      parsedActualPaise === null ||
+                      (needsNote && discrepancyNote.trim().length < 5)
                     }
                     className="min-h-11 w-full rounded-lg bg-burnt-brown px-4 py-2 text-sm font-bold text-royal-ivory hover:bg-burnt-brown-hover disabled:cursor-not-allowed disabled:opacity-45 tabular-nums"
                   >

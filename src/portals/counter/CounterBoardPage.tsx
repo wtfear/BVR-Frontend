@@ -53,6 +53,7 @@ export function CounterBoardPage() {
   const [dispatchModal, setDispatchModal] = useState<{
     order: OrderDetail;
     mode: 'dispatch' | 'reassign';
+    initialOffDutyRider?: RiderChip | null;
   } | null>(null);
   const [overrideModal, setOverrideModal] = useState<{
     order: OrderDetail;
@@ -133,7 +134,14 @@ export function CounterBoardPage() {
         await loadBoard(false);
       }
       if (err instanceof ApiClientError && err.code === 'RIDER_OFF_DUTY') {
-        setDispatchModal({ order, mode: 'dispatch' });
+        const conflictRider =
+          [...riders.on_duty, ...riders.off_duty].find((r) => r.rider_id === extra?.rider_id) ??
+          null;
+        setDispatchModal({
+          order,
+          mode: 'dispatch',
+          initialOffDutyRider: conflictRider,
+        });
       }
       setErrorBox(extractCounterError(err));
     } finally {
@@ -652,6 +660,7 @@ export function CounterBoardPage() {
           order={dispatchModal.order}
           mode={dispatchModal.mode}
           riders={riders}
+          initialOffDutyRider={dispatchModal.initialOffDutyRider}
           onClose={() => setDispatchModal(null)}
           onDone={() => void loadBoard(false)}
           onRidersChanged={triggerBoardRefresh}

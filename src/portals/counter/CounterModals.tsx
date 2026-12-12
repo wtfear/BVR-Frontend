@@ -166,6 +166,7 @@ export function RiderDispatchModal({
   order,
   mode,
   riders,
+  initialOffDutyRider = null,
   onClose,
   onDone,
   onRidersChanged,
@@ -173,6 +174,7 @@ export function RiderDispatchModal({
   order: OrderDetail;
   mode: 'dispatch' | 'reassign';
   riders: DispatchableResponse;
+  initialOffDutyRider?: RiderChip | null;
   onClose: () => void;
   onDone: () => void;
   onRidersChanged: () => void;
@@ -181,7 +183,9 @@ export function RiderDispatchModal({
   const [custodyConfirmed, setCustodyConfirmed] = useState(false);
   const [reason, setReason] = useState('Reassigned at Counter');
   const [submitting, setSubmitting] = useState(false);
-  const [offDutyConflictRider, setOffDutyConflictRider] = useState<RiderChip | null>(null);
+  const [offDutyConflictRider, setOffDutyConflictRider] = useState<RiderChip | null>(
+    initialOffDutyRider,
+  );
   const [errorBox, setErrorBox] = useState<{ code?: string; message: string } | null>(null);
 
   const assignRider = async (rider: RiderChip, forceMarkOnDuty: boolean) => {

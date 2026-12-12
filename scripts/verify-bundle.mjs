@@ -22,10 +22,14 @@ if (!fs.existsSync(INDEX_HTML_PATH) || !fs.existsSync(ASSETS_DIR)) {
 const indexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
 const assetFiles = fs.readdirSync(ASSETS_DIR);
 
-// 1. Disallow external Google Fonts or Tailwind Play CDN URLs in dist/index.html & CSS
+// 1. Disallow external Google Fonts or Tailwind Play CDN URLs in dist/index.html & CSS,
+//    and require strict referrer policy on dist/index.html
 const EXTERNAL_CDN_RE = /fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.tailwindcss\.com/i;
 if (EXTERNAL_CDN_RE.test(indexHtml)) {
   fail('External Google Fonts or Tailwind Play CDN URL found in dist/index.html');
+}
+if (!/<meta\s+name="referrer"\s+content="strict-origin-when-cross-origin"/i.test(indexHtml)) {
+  fail('<meta name="referrer" content="strict-origin-when-cross-origin" missing from dist/index.html');
 }
 
 for (const file of assetFiles.filter((f) => f.endsWith('.css'))) {
@@ -147,6 +151,10 @@ for (const jsFile of assetFiles.filter((f) => f.endsWith('.js'))) {
 
   if (/\bZodError\b/.test(body)) {
     fail(`Runtime Zod (ZodError) leaked into built chunk: ${jsFile}`);
+  }
+
+  if (/http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?/i.test(body)) {
+    fail(`Hardcoded localhost/127.0.0.1 URL found inside built JS chunk: ${jsFile}`);
   }
 
   const hasDexie = /\bDexie\b|bvr_delivery_pwa|offlineHandovers/.test(body);
