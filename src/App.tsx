@@ -100,6 +100,9 @@ function AppRoutes() {
         <Route path="/admin">{() => <AdminPortal view="dashboard" />}</Route>
         <Route path="/admin/menu">{() => <AdminPortal view="menu" />}</Route>
         <Route path="/admin/zones">{() => <AdminPortal view="zones" />}</Route>
+        <Route path="/admin/staff">{() => <AdminPortal view="staff" />}</Route>
+        <Route path="/admin/refunds">{() => <AdminPortal view="refunds" />}</Route>
+        <Route path="/admin/customers">{() => <AdminPortal view="customers" />}</Route>
         <Route path="/admin/reports">{() => <AdminPortal view="reports" />}</Route>
         <Route path="/admin/ratings">{() => <AdminPortal view="ratings" />}</Route>
         <Route path="/admin/health">{() => <AdminPortal view="health" />}</Route>
