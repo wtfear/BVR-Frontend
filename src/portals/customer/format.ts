@@ -34,6 +34,41 @@ export function isValidIndianMobile(raw: string): boolean {
   return /^[6-9]\d{9}$/.test(extractIndian10Digits(raw));
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value: string): boolean {
+  return UUID_RE.test(value.trim());
+}
+
+export interface ScopedIdempotencyKey {
+  sig: string;
+  key: string;
+}
+
+export function getOrCreateScopedKey(
+  ref: { current: ScopedIdempotencyKey | null },
+  sig: string,
+): string {
+  if (!ref.current || ref.current.sig !== sig) {
+    ref.current = { sig, key: crypto.randomUUID() };
+  }
+  return ref.current.key;
+}
+
+export function shouldKeepIdempotencyKeyOnError(err: unknown): boolean {
+  if (err instanceof ApiClientError) {
+    return (
+      err.code === 'GATEWAY_TIMEOUT_RETRY' ||
+      err.code === 'IDEMPOTENCY_IN_PROGRESS' ||
+      err.code === 'SERVICE_UNAVAILABLE' ||
+      err.status === 502 ||
+      err.status === 503 ||
+      err.status === 504
+    );
+  }
+  return true;
+}
+
 export function formatApiError(err: unknown, locale: Locale): { code?: string; message: string } {
   if (err instanceof ApiClientError) {
     if (locale === 'te') {

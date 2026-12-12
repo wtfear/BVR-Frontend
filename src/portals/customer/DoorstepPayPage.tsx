@@ -1,19 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'wouter';
+import { Link, useSearch } from 'wouter';
 import { apiClient } from '../../api/client';
 import type { DoorstepCheckout } from '../../api/types';
 import { ChevronLeftIcon, ClockIcon, ShieldCheckIcon } from '../../components/ui/Icons';
 import { ErrorBanner, OfflineBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
 import { LanguageToggle, useI18n } from '../../i18n/I18nProvider';
-import { formatApiError, formatInr } from './format';
+import { formatApiError, formatInr, isValidUuid } from './format';
 import { launchCashfreeCheckout } from './sdk';
 
 export function DoorstepPayPage() {
   const { locale, t } = useI18n();
-  const attemptId =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('aid') ?? ''
-      : '';
+  const searchStr = useSearch();
+  const attemptId = new URLSearchParams(searchStr).get('aid')?.trim() ?? '';
+  const validAttemptId = isValidUuid(attemptId);
 
   const [isOnline, setIsOnline] = useState(
     typeof navigator === 'undefined' ? true : navigator.onLine,
@@ -21,6 +20,7 @@ export function DoorstepPayPage() {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<DoorstepCheckout | null>(null);
   const [errorBox, setErrorBox] = useState<{ code?: string; message: string } | null>(null);
+  const [expiresAtMs, setExpiresAtMs] = useState<number | null>(null);
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
   const [launching, setLaunching] = useState(false);
 
@@ -36,14 +36,19 @@ export function DoorstepPayPage() {
   }, []);
 
   const loadDoorstep = useCallback(async () => {
-    if (!attemptId) {
+    if (!attemptId || !validAttemptId) {
       setLoading(false);
+      setData(null);
+      setExpiresAtMs(null);
+      setRemainingSec(null);
       setErrorBox({
-        code: 'NOT_FOUND',
+        code: attemptId ? 'VALIDATION_ERROR' : 'NOT_FOUND',
         message:
           locale === 'te'
-            ? 'చెల్లింపు లింక్ లోపించింది. రైడర్‌ను మళ్లీ QR చూపించమని అడగండి.'
-            : 'Missing payment attempt link (?aid=). Ask your delivery partner for a fresh QR.',
+            ? 'చెల్లని చెల్లింపు లింక్. రైడర్‌ను మళ్లీ QR చూపించమని అడగండి.'
+            : attemptId
+              ? 'Invalid payment attempt link (?aid=). Ask your delivery partner for a fresh QR.'
+              : 'Missing payment attempt link (?aid=). Ask your delivery partner for a fresh QR.',
       });
       return;
     }
@@ -57,35 +62,69 @@ export function DoorstepPayPage() {
       );
       setData(res);
       if (res.status === 'OPEN') {
-        const diff = Math.max(
-          0,
-          Math.floor((new Date(res.expires_at).getTime() - Date.now()) / 1000),
-        );
-        setRemainingSec(diff);
+        const parsedMs = Date.parse(res.expires_at);
+        if (Number.isFinite(parsedMs)) {
+          setExpiresAtMs(parsedMs);
+          setRemainingSec(Math.max(0, Math.floor((parsedMs - Date.now()) / 1000)));
+        } else {
+          setExpiresAtMs(null);
+          setRemainingSec(0);
+        }
       } else {
+        setExpiresAtMs(null);
         setRemainingSec(null);
       }
     } catch (err) {
+      setExpiresAtMs(null);
       setErrorBox(formatApiError(err, locale));
     } finally {
       setLoading(false);
     }
-  }, [attemptId, locale]);
+  }, [attemptId, validAttemptId, locale]);
 
   useEffect(() => {
     void loadDoorstep();
   }, [loadDoorstep]);
 
   useEffect(() => {
-    if (remainingSec === null || remainingSec <= 0) return;
+    if (expiresAtMs === null) {
+      setRemainingSec(null);
+      return;
+    }
+
+    const syncClock = () => {
+      const nextSec = Math.max(0, Math.floor((expiresAtMs - Date.now()) / 1000));
+      setRemainingSec(nextSec);
+      return nextSec;
+    };
+
+    if (syncClock() <= 0) return;
+
     const timer = window.setInterval(() => {
-      setRemainingSec((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      if (syncClock() <= 0) {
+        window.clearInterval(timer);
+      }
     }, 1000);
-    return () => window.clearInterval(timer);
-  }, [remainingSec]);
+
+    const handleWake = () => {
+      syncClock();
+    };
+    document.addEventListener('visibilitychange', handleWake);
+    window.addEventListener('focus', handleWake);
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleWake);
+      window.removeEventListener('focus', handleWake);
+    };
+  }, [expiresAtMs]);
 
   const handlePayNow = async () => {
     if (!data || data.status !== 'OPEN') return;
+    if (expiresAtMs !== null && Date.now() >= expiresAtMs) {
+      setRemainingSec(0);
+      return;
+    }
     setLaunching(true);
     setErrorBox(null);
     try {
@@ -128,7 +167,7 @@ export function DoorstepPayPage() {
           <ErrorBanner
             code={errorBox.code}
             message={errorBox.message}
-            onRetry={() => void loadDoorstep()}
+            onRetry={validAttemptId ? () => void loadDoorstep() : undefined}
           />
         ) : data?.status === 'PAID' ? (
           <section

@@ -17,6 +17,7 @@ export function TurnstileWidget({ resetKey = 0, onToken }: TurnstileWidgetProps)
   useEffect(() => {
     let cancelled = false;
     const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA';
+    onTokenRef.current(null);
 
     void loadTurnstileSdk()
       .then((turnstile) => {
@@ -38,6 +39,7 @@ export function TurnstileWidget({ resetKey = 0, onToken }: TurnstileWidgetProps)
 
     return () => {
       cancelled = true;
+      onTokenRef.current(null);
       if (widgetIdRef.current && window.turnstile) {
         try {
           window.turnstile.remove(widgetIdRef.current);
@@ -50,12 +52,14 @@ export function TurnstileWidget({ resetKey = 0, onToken }: TurnstileWidgetProps)
   }, []);
 
   useEffect(() => {
-    if (resetKey > 0 && widgetIdRef.current && window.turnstile) {
+    if (resetKey > 0) {
       onTokenRef.current(null);
-      try {
-        window.turnstile.reset(widgetIdRef.current);
-      } catch {
-        // Ignore reset error.
+      if (widgetIdRef.current && window.turnstile) {
+        try {
+          window.turnstile.reset(widgetIdRef.current);
+        } catch {
+          // Ignore reset error.
+        }
       }
     }
   }, [resetKey]);

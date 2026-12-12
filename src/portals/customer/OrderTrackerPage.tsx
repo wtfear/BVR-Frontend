@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'wouter';
+import { Link, useSearch } from 'wouter';
 import { ApiClientError, apiClient } from '../../api/client';
 import {
   RATING_TAGS,
@@ -29,6 +29,7 @@ import {
   formatApiError,
   formatInr,
   isValidIndianMobile,
+  isValidUuid,
 } from './format';
 import { TurnstileWidget } from './TurnstileWidget';
 
@@ -104,10 +105,9 @@ function formatIstDateTime(iso: string): string {
 
 export function OrderTrackerPage({ orderId }: { orderId: string }) {
   const { locale, t } = useI18n();
-  const statusToken =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('t') ?? ''
-      : '';
+  const searchStr = useSearch();
+  const statusToken = new URLSearchParams(searchStr).get('t') ?? '';
+  const validOrderId = isValidUuid(orderId);
 
   const [isOnline, setIsOnline] = useState(
     typeof navigator === 'undefined' ? true : navigator.onLine,
@@ -168,6 +168,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
   const tokenQuery = statusToken ? `?t=${encodeURIComponent(statusToken)}` : '';
 
   const fetchPin = useCallback(async () => {
+    if (!validOrderId) return;
     try {
       const res = await apiClient.get<PinResponse>(
         `/orders/${encodeURIComponent(orderId)}/pin`,
@@ -181,10 +182,10 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
         setPinAuthRequired(true);
       }
     }
-  }, [orderId]);
+  }, [orderId, validOrderId]);
 
   const fetchReceipt = useCallback(async () => {
-    if (!statusToken) return;
+    if (!validOrderId) return;
     setReceiptLoading(true);
     setReceiptError(null);
     try {
@@ -198,18 +199,18 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
     } finally {
       setReceiptLoading(false);
     }
-  }, [orderId, statusToken, tokenQuery, locale]);
+  }, [orderId, validOrderId, tokenQuery, locale]);
 
   const fetchPublicStatus = useCallback(
     async (isInitial = false) => {
-      if (!statusToken) {
+      if (!validOrderId) {
         setLoading(false);
         setStatusError({
-          code: 'FORBIDDEN_ROLE',
+          code: 'VALIDATION_ERROR',
           message:
             locale === 'te'
-              ? 'ఆర్డర్ ట్రాకింగ్ టోకెన్ లేదు. WhatsApp లోని పూర్తి లింక్‌ను తెరవండి.'
-              : 'Missing tracking token (?t=). Please open the full order tracking link from WhatsApp.',
+              ? 'చెల్లని ఆర్డర్ లింక్. WhatsApp లోని పూర్తి లింక్‌ను తనిఖీ చేయండి.'
+              : 'Invalid order tracking link.',
         });
         return;
       }
@@ -242,16 +243,17 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
         if (isInitial) setLoading(false);
       }
     },
-    [orderId, statusToken, tokenQuery, locale, fetchPin, fetchReceipt],
+    [orderId, validOrderId, tokenQuery, locale, fetchPin, fetchReceipt],
   );
 
-  // Initial load + 10s polling paused when tab hidden or terminal
+  // Initial load + 10s polling paused when tab hidden, terminal, or errored
   useEffect(() => {
     void fetchPublicStatus(true);
   }, [fetchPublicStatus]);
 
   useEffect(() => {
     const isTerminal = publicStatus ? TERMINAL_STAGES.has(publicStatus.public_stage) : false;
+    const hasStatusError = statusError !== null;
 
     const clearPoll = () => {
       if (pollTimerRef.current !== null) {
@@ -262,7 +264,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
 
     const startPoll = () => {
       clearPoll();
-      if (isTerminal || document.hidden || !statusToken) return;
+      if (!validOrderId || isTerminal || hasStatusError || document.hidden) return;
       pollTimerRef.current = window.setInterval(() => {
         if (!document.hidden) {
           void fetchPublicStatus(false);
@@ -275,7 +277,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
     const handleVisibility = () => {
       if (document.hidden) {
         clearPoll();
-      } else if (!isTerminal && statusToken) {
+      } else if (validOrderId && !isTerminal && !hasStatusError) {
         void fetchPublicStatus(false);
         startPoll();
       }
@@ -286,10 +288,11 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
       clearPoll();
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [publicStatus, statusToken, fetchPublicStatus]);
+  }, [validOrderId, publicStatus, statusError, fetchPublicStatus]);
 
   const handleSendReauthOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!validOrderId) return;
     setReauthError(null);
     if (!isValidIndianMobile(reauthPhone)) {
       setReauthError({
@@ -317,13 +320,17 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
         { staffAuth: false },
       );
       if ('status' in res && res.status === 'OTP_SENT') {
+        setTurnstileToken(null);
+        setTurnstileResetKey((k) => k + 1);
         setReauthOtpSent(true);
       } else if ('verified' in res && res.verified) {
+        setTurnstileToken(null);
         setPinAuthRequired(false);
         await Promise.all([fetchPin(), fetchReceipt()]);
       }
     } catch (err) {
       if (err instanceof ApiClientError && err.code === 'TURNSTILE_FAILED') {
+        setTurnstileToken(null);
         setTurnstileResetKey((k) => k + 1);
       }
       setReauthError(formatApiError(err, locale));
@@ -334,6 +341,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
 
   const handleVerifyReauthOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!validOrderId) return;
     setReauthError(null);
     const cleanOtp = reauthOtp.replace(/\D/g, '');
     if (!/^\d{6}$/.test(cleanOtp)) {
@@ -341,7 +349,10 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
       return;
     }
     if (!turnstileToken) {
-      setReauthError({ code: 'TURNSTILE_FAILED', message: 'Verification token expired. Please retry.' });
+      setReauthError({
+        code: 'TURNSTILE_FAILED',
+        message: 'Complete the verification check before verifying your OTP.',
+      });
       return;
     }
 
@@ -358,9 +369,12 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
       );
       setReauthOtpSent(false);
       setReauthOtp('');
+      setTurnstileToken(null);
       setPinAuthRequired(false);
       await Promise.all([fetchPin(), fetchReceipt()]);
     } catch (err) {
+      setTurnstileToken(null);
+      setTurnstileResetKey((k) => k + 1);
       setReauthError(formatApiError(err, locale));
     } finally {
       setReauthBusy(false);
@@ -377,6 +391,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
 
   const handleSubmitRating = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!validOrderId) return;
     if (selectedScore < 1 || selectedScore > 5) {
       setRatingError(locale === 'te' ? 'దయచేసి 1 నుండి 5 నక్షత్రాలను ఎంచుకోండి.' : 'Please tap 1 to 5 stars.');
       return;
@@ -461,7 +476,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
           <ErrorBanner
             code={statusError.code}
             message={statusError.message}
-            onRetry={() => void fetchPublicStatus(true)}
+            onRetry={validOrderId ? () => void fetchPublicStatus(true) : undefined}
           />
         ) : publicStatus ? (
           <>
@@ -624,6 +639,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
                     </div>
 
                     <TurnstileWidget
+                      key="reauth-step1"
                       resetKey={turnstileResetKey}
                       onToken={(tok) => setTurnstileToken(tok)}
                     />
@@ -652,11 +668,17 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
                         className="h-12 w-full rounded border border-antique-gold/60 bg-crisp-white px-3 text-center font-mono text-lg font-bold tracking-widest tabular-nums"
                       />
                     </div>
+                    <TurnstileWidget
+                      key="reauth-step2"
+                      resetKey={turnstileResetKey}
+                      onToken={(tok) => setTurnstileToken(tok)}
+                    />
                     <div className="flex gap-2">
                       <button
                         type="button"
                         onClick={() => {
                           setReauthOtpSent(false);
+                          setTurnstileToken(null);
                           setTurnstileResetKey((k) => k + 1);
                         }}
                         className="min-h-11 rounded-lg border border-antique-gold bg-crisp-white px-3 text-xs font-bold text-dark-espresso"
@@ -665,7 +687,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
                       </button>
                       <button
                         type="submit"
-                        disabled={reauthBusy}
+                        disabled={reauthBusy || !turnstileToken}
                         className="min-h-11 flex-1 rounded-lg bg-burnt-brown px-4 text-sm font-bold text-royal-ivory hover:bg-burnt-brown-hover disabled:opacity-50"
                       >
                         {reauthBusy ? 'Verifying…' : 'Unlock PIN'}

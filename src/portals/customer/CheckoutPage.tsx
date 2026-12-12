@@ -48,7 +48,11 @@ import {
   extractIndian10Digits,
   formatApiError,
   formatInr,
+  getOrCreateScopedKey,
   isValidIndianMobile,
+  isValidUuid,
+  shouldKeepIdempotencyKeyOnError,
+  type ScopedIdempotencyKey,
 } from './format';
 import { launchCashfreeCheckout } from './sdk';
 import { TurnstileWidget } from './TurnstileWidget';
@@ -82,7 +86,10 @@ export function CheckoutPage() {
   } = useCustomerCart();
 
   const [step, setStep] = useState<'details' | 'payment'>('details');
-  const [sid, setSid] = useState<string | null>(readStoredSessionId);
+  const [sid, setSid] = useState<string | null>(() => {
+    const raw = readStoredSessionId();
+    return raw && isValidUuid(raw) ? raw : null;
+  });
   const [summary, setSummary] = useState<CheckoutSummary | null>(null);
   const [detailsResult, setDetailsResult] = useState<DetailsResponse | null>(null);
   const [availability, setAvailability] = useState<StoreAvailabilityResponse | null>(null);
@@ -113,6 +120,10 @@ export function CheckoutPage() {
   const [otpCountdownSec, setOtpCountdownSec] = useState(300);
   const [codFirstOrderBlocked, setCodFirstOrderBlocked] = useState(false);
   const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const submitLockRef = useRef(false);
+  const prepaidKeyRef = useRef<ScopedIdempotencyKey | null>(null);
+  const codKeyRef = useRef<ScopedIdempotencyKey | null>(null);
+  const codOtpKeyRef = useRef<ScopedIdempotencyKey | null>(null);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -138,11 +149,11 @@ export function CheckoutPage() {
   }, [codOtpPending]);
 
   const ensureSessionAndSyncCart = useCallback(
-    async (currentSid: string | null, forceNew = false) => {
+    async (currentSid: string | null, forceNew = false, preserveError = false) => {
       if (entries.length === 0) return;
       setSyncingCart(true);
       try {
-        let activeSid = forceNew ? null : currentSid;
+        let activeSid = !forceNew && currentSid && isValidUuid(currentSid) ? currentSid : null;
         if (!activeSid) {
           const created = await apiClient.post<CreateSessionResponse>(
             '/checkout/sessions',
@@ -164,7 +175,7 @@ export function CheckoutPage() {
 
         try {
           const nextSummary = await apiClient.patch<CheckoutSummary>(
-            `/checkout/sessions/${activeSid}/cart`,
+            `/checkout/sessions/${encodeURIComponent(activeSid)}/cart`,
             payload,
             { staffAuth: false },
           );
@@ -172,9 +183,10 @@ export function CheckoutPage() {
           setMenuVersion(nextSummary.menu_version);
           setUnavailableIds([]);
           setMovShortfallPaise(null);
-          setErrorBox(null);
+          if (!preserveError) setErrorBox(null);
         } catch (err) {
           if (err instanceof ApiClientError && err.code === 'SESSION_EXPIRED') {
+            setDetailsResult(null);
             const recreated = await apiClient.post<CreateSessionResponse>(
               '/checkout/sessions',
               {},
@@ -184,7 +196,7 @@ export function CheckoutPage() {
             writeStoredSessionId(recreated.session_id);
             setMenuVersion(recreated.menu_version);
             const retried = await apiClient.patch<CheckoutSummary>(
-              `/checkout/sessions/${recreated.session_id}/cart`,
+              `/checkout/sessions/${encodeURIComponent(recreated.session_id)}/cart`,
               payload,
               { staffAuth: false },
             );
@@ -192,7 +204,7 @@ export function CheckoutPage() {
             setMenuVersion(retried.menu_version);
             setUnavailableIds([]);
             setMovShortfallPaise(null);
-            setErrorBox(null);
+            if (!preserveError) setErrorBox(null);
             return;
           }
           throw err;
@@ -287,7 +299,8 @@ export function CheckoutPage() {
       }
 
       if (entries.length > 0) {
-        await ensureSessionAndSyncCart(readStoredSessionId());
+        const storedSid = readStoredSessionId();
+        await ensureSessionAndSyncCart(storedSid && isValidUuid(storedSid) ? storedSid : null);
       }
       if (active) setBootLoading(false);
     };
@@ -303,6 +316,7 @@ export function CheckoutPage() {
   // Re-sync cart when quantities or cooking note change after boot.
   useEffect(() => {
     if (bootLoading || entries.length === 0) return;
+    setDetailsResult(null);
     const timer = window.setTimeout(() => {
       void ensureSessionAndSyncCart(sid);
     }, 250);
@@ -342,8 +356,11 @@ export function CheckoutPage() {
   };
 
   const handleDeleteSavedAddress = async (addrId: string) => {
+    if (!isValidUuid(addrId)) return;
     try {
-      await apiClient.delete(`/customer/addresses/${addrId}`, { staffAuth: false });
+      await apiClient.delete(`/customer/addresses/${encodeURIComponent(addrId)}`, {
+        staffAuth: false,
+      });
       setSavedAddresses((prev) => prev.filter((a) => a.id !== addrId));
     } catch (err) {
       setErrorBox(formatApiError(err, locale));
@@ -357,10 +374,22 @@ export function CheckoutPage() {
       // Ignore optional cookie logout errors.
     }
     clearCheckoutDraft();
+    clearCart();
+    writeStoredSessionId(null);
+    writeStoredPaymentAttempt(null);
+    prepaidKeyRef.current = null;
+    codKeyRef.current = null;
+    codOtpKeyRef.current = null;
+    setSid(null);
+    setSummary(null);
     setCustomerMe(null);
     setSavedAddresses([]);
     setDraft(EMPTY_CHECKOUT_DRAFT);
     setDetailsResult(null);
+    setTurnstileToken(null);
+    setCodOtpPending(false);
+    setCodFirstOrderBlocked(false);
+    setErrorBox(null);
     setStep('details');
   };
 
@@ -429,9 +458,11 @@ export function CheckoutPage() {
       return;
     }
 
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     setSubmitting(true);
     try {
-      let activeSid = sid;
+      let activeSid = sid && isValidUuid(sid) ? sid : null;
       if (!activeSid) {
         const created = await apiClient.post<CreateSessionResponse>(
           '/checkout/sessions',
@@ -455,7 +486,7 @@ export function CheckoutPage() {
       };
 
       const res = await apiClient.post<DetailsResponse>(
-        `/checkout/sessions/${activeSid}/details`,
+        `/checkout/sessions/${encodeURIComponent(activeSid)}/details`,
         {
           customer_name: draft.customer_name.trim(),
           phone: extractIndian10Digits(draft.phone),
@@ -478,38 +509,46 @@ export function CheckoutPage() {
       setDetailsResult(res);
       setCodFirstOrderBlocked(false);
       setCodOtpPending(false);
+      setTurnstileToken(null);
       setStep('payment');
     } catch (err) {
       if (err instanceof ApiClientError && err.code === 'SESSION_EXPIRED') {
-        await ensureSessionAndSyncCart(null, true);
+        setDetailsResult(null);
+        await ensureSessionAndSyncCart(null, true, true);
       }
       setErrorBox(formatApiError(err, locale));
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
 
   const navigateOrderPlaced = (placed: OrderPlacedResponse) => {
+    prepaidKeyRef.current = null;
+    codKeyRef.current = null;
+    codOtpKeyRef.current = null;
     clearCart();
     clearCheckoutDraft();
     setLocation(`/order/${placed.order_id}?t=${encodeURIComponent(placed.status_token)}`);
   };
 
   const handlePayViaUpi = async () => {
-    if (!sid) return;
+    if (!sid || !isValidUuid(sid) || submitLockRef.current) return;
+    submitLockRef.current = true;
     setErrorBox(null);
     setSubmitting(true);
+    const idempotencyKey = getOrCreateScopedKey(prepaidKeyRef, `${sid}:${menuVersion}`);
     try {
       const res = await apiClient.post<PrepaidResponse>(
-        `/checkout/sessions/${sid}/prepaid`,
+        `/checkout/sessions/${encodeURIComponent(sid)}/prepaid`,
         { menu_version: menuVersion },
-        { idempotent: true, staffAuth: false },
+        { idempotent: true, idempotencyKey, staffAuth: false },
       );
+      prepaidKeyRef.current = null;
       writeStoredPaymentAttempt({
         sid,
         attempt_id: res.attempt_id,
         gateway_order_id: res.gateway_order_id,
-        payment_session_id: res.payment_session_id,
         menu_version: menuVersion,
       });
 
@@ -518,15 +557,23 @@ export function CheckoutPage() {
         `/order/return?sid=${encodeURIComponent(sid)}&aid=${encodeURIComponent(res.attempt_id)}`,
       );
     } catch (err) {
-      if (
-        err instanceof ApiClientError &&
-        (err.code === 'PRICE_OR_ZONE_CHANGED' || err.code === 'ITEM_OUT_OF_STOCK')
-      ) {
-        setStep('details');
-        void ensureSessionAndSyncCart(sid);
+      if (!shouldKeepIdempotencyKeyOnError(err)) {
+        prepaidKeyRef.current = null;
+      }
+      if (err instanceof ApiClientError) {
+        if (err.code === 'PRICE_OR_ZONE_CHANGED' || err.code === 'ITEM_OUT_OF_STOCK') {
+          setStep('details');
+          setDetailsResult(null);
+          void ensureSessionAndSyncCart(sid, false, true);
+        } else if (err.code === 'SESSION_EXPIRED') {
+          setStep('details');
+          setDetailsResult(null);
+          void ensureSessionAndSyncCart(null, true, true);
+        }
       }
       setErrorBox(formatApiError(err, locale));
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
@@ -536,7 +583,9 @@ export function CheckoutPage() {
   const overCodCap = grandTotalPaise > COD_CAP_PAISE;
 
   const handlePlaceCod = async () => {
-    if (!sid || overCodCap || codFirstOrderBlocked) return;
+    if (!sid || !isValidUuid(sid) || overCodCap || codFirstOrderBlocked || submitLockRef.current) {
+      return;
+    }
     setErrorBox(null);
 
     if (!codUnlockedViaCookie && !turnstileToken) {
@@ -547,16 +596,22 @@ export function CheckoutPage() {
       return;
     }
 
+    submitLockRef.current = true;
     setSubmitting(true);
+    const idempotencyKey = getOrCreateScopedKey(
+      codKeyRef,
+      `${sid}:${menuVersion}:${codUnlockedViaCookie ? 'cookie' : 'otp'}`,
+    );
     try {
       const res = await apiClient.post<CodInitResponse>(
-        `/checkout/sessions/${sid}/cod`,
+        `/checkout/sessions/${encodeURIComponent(sid)}/cod`,
         {
           menu_version: menuVersion,
           ...(codUnlockedViaCookie ? {} : { turnstile_token: turnstileToken ?? undefined }),
         },
-        { idempotent: true, staffAuth: false },
+        { idempotent: true, idempotencyKey, staffAuth: false },
       );
+      codKeyRef.current = null;
 
       if ('order_id' in res) {
         navigateOrderPlaced(res);
@@ -567,23 +622,38 @@ export function CheckoutPage() {
         return;
       }
       if (res.status === 'COD_OTP_PENDING') {
+        setTurnstileToken(null);
         setCodOtpPending(true);
         setOtpCountdownSec(300);
         setOtpDigits(['', '', '', '', '', '']);
       }
     } catch (err) {
-      if (err instanceof ApiClientError && err.code === 'TURNSTILE_FAILED') {
-        setTurnstileResetKey((k) => k + 1);
+      if (!shouldKeepIdempotencyKeyOnError(err)) {
+        codKeyRef.current = null;
+      }
+      if (err instanceof ApiClientError) {
+        if (err.code === 'TURNSTILE_FAILED') {
+          setTurnstileResetKey((k) => k + 1);
+        } else if (err.code === 'PRICE_OR_ZONE_CHANGED' || err.code === 'ITEM_OUT_OF_STOCK') {
+          setStep('details');
+          setDetailsResult(null);
+          void ensureSessionAndSyncCart(sid, false, true);
+        } else if (err.code === 'SESSION_EXPIRED') {
+          setStep('details');
+          setDetailsResult(null);
+          void ensureSessionAndSyncCart(null, true, true);
+        }
       }
       setErrorBox(formatApiError(err, locale));
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
 
   const handleVerifyCodOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!sid) return;
+    if (!sid || !isValidUuid(sid) || submitLockRef.current) return;
     const otp = otpDigits.join('');
     if (!/^\d{6}$/.test(otp)) {
       setErrorBox({
@@ -593,18 +663,38 @@ export function CheckoutPage() {
       return;
     }
 
+    submitLockRef.current = true;
     setErrorBox(null);
     setSubmitting(true);
+    const idempotencyKey = getOrCreateScopedKey(codOtpKeyRef, `${sid}:${otp}`);
     try {
       const placed = await apiClient.post<OrderPlacedResponse>(
-        `/checkout/sessions/${sid}/cod/verify-otp`,
+        `/checkout/sessions/${encodeURIComponent(sid)}/cod/verify-otp`,
         { otp },
-        { idempotent: true, staffAuth: false },
+        { idempotent: true, idempotencyKey, staffAuth: false },
       );
+      codOtpKeyRef.current = null;
       navigateOrderPlaced(placed);
     } catch (err) {
+      if (!shouldKeepIdempotencyKeyOnError(err)) {
+        codOtpKeyRef.current = null;
+      }
+      if (err instanceof ApiClientError) {
+        if (err.code === 'ITEM_OUT_OF_STOCK' || err.code === 'PRICE_OR_ZONE_CHANGED') {
+          setStep('details');
+          setDetailsResult(null);
+          setCodOtpPending(false);
+          void ensureSessionAndSyncCart(sid, false, true);
+        } else if (err.code === 'SESSION_EXPIRED') {
+          setStep('details');
+          setDetailsResult(null);
+          setCodOtpPending(false);
+          void ensureSessionAndSyncCart(null, true, true);
+        }
+      }
       setErrorBox(formatApiError(err, locale));
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
@@ -674,6 +764,9 @@ export function CheckoutPage() {
                 onClick={() => {
                   if (step === 'payment') {
                     setStep('details');
+                    setDetailsResult(null);
+                    setCodOtpPending(false);
+                    setTurnstileToken(null);
                     setErrorBox(null);
                   } else {
                     setLocation('/');
@@ -1264,6 +1357,9 @@ export function CheckoutPage() {
                     <button
                       type="button"
                       onClick={() => {
+                        codKeyRef.current = null;
+                        codOtpKeyRef.current = null;
+                        setTurnstileToken(null);
                         setCodOtpPending(false);
                         setTurnstileResetKey((k) => k + 1);
                       }}

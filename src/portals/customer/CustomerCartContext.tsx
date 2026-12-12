@@ -36,7 +36,6 @@ export interface StoredPaymentAttempt {
   sid: string;
   attempt_id: string;
   gateway_order_id: string;
-  payment_session_id: string;
   menu_version: number;
 }
 

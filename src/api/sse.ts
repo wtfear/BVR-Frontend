@@ -1,7 +1,6 @@
 import { API_BASE } from './client';
 import {
   SSE_EVENT_TYPES,
-  SSE_HEARTBEAT_SEC,
   type SseChannel,
   type SseEventType,
   type SsePayload,
@@ -26,8 +25,6 @@ type StateListener = (snapshot: SseStateSnapshot) => void;
 
 const STALE_AFTER_MS = 10_000;
 const OFFLINE_AFTER_MS = 25_000;
-const HEARTBEAT_STALE_MS = SSE_HEARTBEAT_SEC * 1000 + STALE_AFTER_MS;
-const HEARTBEAT_OFFLINE_MS = SSE_HEARTBEAT_SEC * 1000 + OFFLINE_AFTER_MS;
 
 export class BvrSseClient {
   private readonly channel: SseChannel;
@@ -38,7 +35,6 @@ export class BvrSseClient {
   private disconnectedAt: number | null = null;
   private lastEventAt: number | null = null;
   private lastEventSeq: string | null = null;
-  private sawNamedHeartbeat = false;
   private reconnectAttempts = 0;
   private state: SseConnectionState =
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting';
@@ -102,6 +98,9 @@ export class BvrSseClient {
     if (this.closed || typeof EventSource === 'undefined') return;
 
     const url = `${API_BASE}/sse/stream?channel=${encodeURIComponent(this.channel)}`;
+    if (this.disconnectedAt === null) {
+      this.disconnectedAt = Date.now();
+    }
     const es = new EventSource(url, { withCredentials: true });
     this.source = es;
 
@@ -128,9 +127,6 @@ export class BvrSseClient {
         const receivedAt = Date.now();
         this.lastEventAt = receivedAt;
         this.disconnectedAt = null;
-        if (eventType === 'HEARTBEAT') {
-          this.sawNamedHeartbeat = true;
-        }
         if (message.lastEventId) {
           this.lastEventSeq = message.lastEventId;
         }
@@ -178,6 +174,9 @@ export class BvrSseClient {
     }
 
     const now = Date.now();
+    if (this.source && this.source.readyState !== EventSource.OPEN && this.disconnectedAt === null) {
+      this.disconnectedAt = now;
+    }
 
     if (this.disconnectedAt !== null) {
       const downMs = now - this.disconnectedAt;
@@ -189,18 +188,6 @@ export class BvrSseClient {
         this.updateState('reconnecting');
       }
       return;
-    }
-
-    if (this.sawNamedHeartbeat && this.lastEventAt !== null) {
-      const idleMs = now - this.lastEventAt;
-      if (idleMs > HEARTBEAT_OFFLINE_MS) {
-        this.updateState('offline');
-        return;
-      }
-      if (idleMs > HEARTBEAT_STALE_MS) {
-        this.updateState('stale');
-        return;
-      }
     }
 
     if (this.source?.readyState === EventSource.OPEN) {
