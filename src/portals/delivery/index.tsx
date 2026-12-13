@@ -17,7 +17,7 @@ import {
   SkeletonCard,
   SseStatusBanner,
 } from '../../components/ui/StatePrimitives';
-import { LanguageToggle, useI18n } from '../../i18n/I18nProvider';
+import { BrandWordmark, LanguageToggle, useI18n } from '../../i18n/I18nProvider';
 import {
   deleteOfflineHandover,
   listOfflineHandovers,
@@ -46,7 +46,7 @@ interface DeliveryPortalProps {
 }
 
 export default function DeliveryPortal({ view }: DeliveryPortalProps) {
-  const { locale, t } = useI18n();
+  const { locale } = useI18n();
   const copy = DELIVERY_COPY[locale];
   const session = useStaffSession(['DELIVERY_BOY']);
 
@@ -415,7 +415,7 @@ export default function DeliveryPortal({ view }: DeliveryPortalProps) {
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="font-brand text-[15px] font-bold tracking-normal text-champagne-gold whitespace-nowrap">
-                {t('brandName')}
+                <BrandWordmark />
               </div>
               <p className="m-0 truncate text-xs font-semibold text-royal-ivory/90 whitespace-nowrap">
                 {session.user.name}{' '}

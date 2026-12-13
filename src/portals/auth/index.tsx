@@ -8,7 +8,7 @@ import type {
   StaffProfile,
 } from '../../api/types';
 import { ErrorBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
-import { LanguageToggle, useI18n } from '../../i18n/I18nProvider';
+import { BrandWordmark, LanguageToggle } from '../../i18n/I18nProvider';
 
 export type AuthRouteView = 'pair' | 'staff-login' | 'change-pin';
 
@@ -601,15 +601,13 @@ function DevicePairView() {
 }
 
 export default function AuthPortal({ view }: AuthPortalProps) {
-  const { t } = useI18n();
-
   return (
     <div className="min-h-screen w-full bg-royal-ivory text-dark-espresso flex flex-col">
       <header className="border-b border-antique-gold bg-dark-espresso px-5 py-3 text-royal-ivory">
         <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
           <Link href="/" className="no-underline">
             <span className="font-brand text-lg font-bold tracking-wide text-champagne-gold">
-              {t('brandName')}
+              <BrandWordmark />
             </span>
           </Link>
           <LanguageToggle />

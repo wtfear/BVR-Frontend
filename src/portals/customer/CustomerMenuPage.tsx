@@ -18,7 +18,7 @@ import {
   OfflineBanner,
   SkeletonCard,
 } from '../../components/ui/StatePrimitives';
-import { LanguageToggle, useI18n } from '../../i18n/I18nProvider';
+import { BrandWordmark, LanguageToggle, useI18n } from '../../i18n/I18nProvider';
 import { CUSTOMER_COPY } from './copy';
 import { useCustomerCart } from './CustomerCartContext';
 import {
@@ -197,7 +197,7 @@ export function CustomerMenuPage() {
         <div className="mx-auto max-w-[390px]">
           <div className="flex items-center justify-between gap-2">
             <h1 className="m-0 font-brand text-[17px] font-bold tracking-normal text-champagne-gold leading-none whitespace-nowrap sm:text-xl sm:tracking-wide">
-              {t('brandName')}
+              <BrandWordmark />
             </h1>
 
             <div className="flex items-center gap-2 shrink-0">

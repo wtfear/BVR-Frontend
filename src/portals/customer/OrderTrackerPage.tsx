@@ -23,7 +23,7 @@ import {
   OfflineBanner,
   SkeletonCard,
 } from '../../components/ui/StatePrimitives';
-import { LanguageToggle, useI18n } from '../../i18n/I18nProvider';
+import { BrandWordmark, LanguageToggle, useI18n } from '../../i18n/I18nProvider';
 import {
   extractIndian10Digits,
   formatApiError,
@@ -446,7 +446,7 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
                 <ChevronLeftIcon size={20} />
               </Link>
               <span className="truncate font-brand text-lg font-bold tracking-wide text-champagne-gold">
-                {t('brandName')}
+                <BrandWordmark />
               </span>
             </div>
 
@@ -487,12 +487,11 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
             >
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span
-                  className={`inline-block rounded-full px-2.5 py-1 text-[11px] font-extrabold tracking-wide text-crisp-white ${
-                    publicStatus.public_stage === 'CANCELLED' ||
+                  className={`inline-block rounded-full px-2.5 py-1 text-[11px] font-extrabold tracking-wide text-crisp-white ${publicStatus.public_stage === 'CANCELLED' ||
                     publicStatus.public_stage === 'FAILED'
-                      ? 'bg-non-veg-red'
-                      : 'bg-veg-green'
-                  }`}
+                    ? 'bg-non-veg-red'
+                    : 'bg-veg-green'
+                    }`}
                 >
                   {publicStatus.public_stage.replace(/_/g, ' ')}
                 </span>
@@ -514,13 +513,12 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
 
               {/* 3-step (PRINTER_KOT) or 5-step (KDS) progress rail */}
               {publicStatus.public_stage !== 'CANCELLED' &&
-              publicStatus.public_stage !== 'FAILED' ? (
+                publicStatus.public_stage !== 'FAILED' ? (
                 <div
                   role="list"
                   aria-label="Order progress"
-                  className={`grid gap-2 pt-1 ${
-                    railSteps.length === 5 ? 'grid-cols-5' : 'grid-cols-3'
-                  }`}
+                  className={`grid gap-2 pt-1 ${railSteps.length === 5 ? 'grid-cols-5' : 'grid-cols-3'
+                    }`}
                 >
                   {railSteps.map((stepItem, idx) => {
                     const completed =
@@ -532,22 +530,20 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
                     return (
                       <div key={stepItem.key} role="listitem" className="flex flex-col gap-1.5">
                         <div
-                          className={`h-1.5 w-full rounded-full ${
-                            completed
-                              ? 'bg-veg-green'
-                              : active
-                                ? 'bg-burnt-brown'
-                                : 'bg-warm-ivory'
-                          }`}
+                          className={`h-1.5 w-full rounded-full ${completed
+                            ? 'bg-veg-green'
+                            : active
+                              ? 'bg-burnt-brown'
+                              : 'bg-warm-ivory'
+                            }`}
                         />
                         <span
-                          className={`telugu-leading text-[11px] font-bold ${
-                            completed
-                              ? 'text-veg-green'
-                              : active
-                                ? 'text-burnt-brown'
-                                : 'text-muted-ink'
-                          }`}
+                          className={`telugu-leading text-[11px] font-bold ${completed
+                            ? 'text-veg-green'
+                            : active
+                              ? 'text-burnt-brown'
+                              : 'text-muted-ink'
+                            }`}
                         >
                           {locale === 'te' ? stepItem.te : stepItem.en}
                           {completed ? ' ✓' : active ? ' ●' : ''}
@@ -705,11 +701,10 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
             >
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-extrabold tabular-nums ${
-                    publicStatus.payment_mode === 'PREPAID'
-                      ? 'bg-veg-green text-crisp-white'
-                      : 'cod-hatch border border-rust-brown bg-cod-fill text-dark-espresso'
-                  }`}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-extrabold tabular-nums ${publicStatus.payment_mode === 'PREPAID'
+                    ? 'bg-veg-green text-crisp-white'
+                    : 'cod-hatch border border-rust-brown bg-cod-fill text-dark-espresso'
+                    }`}
                 >
                   {publicStatus.payment_mode === 'PREPAID'
                     ? `✓ PREPAID · ${formatInr(publicStatus.total_paise)}`
@@ -810,11 +805,10 @@ export function OrderTrackerPage({ orderId }: { orderId: string }) {
                           type="button"
                           aria-pressed={chosen}
                           onClick={() => handleToggleTag(tag)}
-                          className={`rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
-                            chosen
-                              ? 'border-burnt-brown bg-burnt-brown text-royal-ivory'
-                              : 'border-antique-gold/35 bg-warm-ivory text-dark-espresso hover:bg-soft-cream'
-                          }`}
+                          className={`rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${chosen
+                            ? 'border-burnt-brown bg-burnt-brown text-royal-ivory'
+                            : 'border-antique-gold/35 bg-warm-ivory text-dark-espresso hover:bg-soft-cream'
+                            }`}
                         >
                           {RATING_TAG_LABELS[tag][locale]}
                           {chosen ? ' ✓' : ''}

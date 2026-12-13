@@ -810,6 +810,12 @@ async function main() {
     activeScreenTag = '01-customer-menu-en';
     await page.goto(`${BASE_URL}/`, { waitUntil: 'networkidle' });
     await page.waitForSelector('text=Chicken Dum Biryani');
+    if (!(await page.locator('header').getByText('BVR', { exact: true }).isVisible())) {
+      throw new Error('Mobile Customer header should display BVR');
+    }
+    if (await page.locator('header').getByText('BANGARU VAKILI', { exact: true }).isVisible()) {
+      throw new Error('Mobile Customer header should hide BANGARU VAKILI below sm breakpoint');
+    }
     await capture('01-customer-menu-en.png', 'Customer Menu (EN)', 'customer', {
       checkNoCustomerBottomNav: true,
       minTouchHeight: 44,
@@ -897,6 +903,9 @@ async function main() {
     activeScreenTag = '10-auth-staff-login-mobile';
     await page.goto(`${BASE_URL}/staff/login`, { waitUntil: 'networkidle' });
     await page.waitForSelector('text=Staff Sign In');
+    if (!(await page.locator('header').getByText('BVR', { exact: true }).isVisible())) {
+      throw new Error('Mobile Auth header should display BVR');
+    }
     await capture('10-auth-staff-login-mobile.png', 'Staff Login (Mobile)', 'auth');
 
     activeScreenTag = '12-auth-pair-mobile';
@@ -908,6 +917,12 @@ async function main() {
     activeScreenTag = '11-auth-staff-login-desktop';
     await page.goto(`${BASE_URL}/staff/login`, { waitUntil: 'networkidle' });
     await page.waitForSelector('text=Staff Sign In');
+    if (!(await page.locator('header').getByText('BANGARU VAKILI', { exact: true }).isVisible())) {
+      throw new Error('Desktop Auth header should display BANGARU VAKILI');
+    }
+    if (await page.locator('header').getByText('BVR', { exact: true }).isVisible()) {
+      throw new Error('Desktop Auth header should hide BVR at >= sm');
+    }
     await capture('11-auth-staff-login-desktop.png', 'Staff Login (Desktop)', 'auth');
 
     activeScreenTag = '13-auth-pair-desktop';

@@ -4,7 +4,7 @@ import { apiClient } from '../../api/client';
 import type { DoorstepCheckout } from '../../api/types';
 import { ChevronLeftIcon, ClockIcon, ShieldCheckIcon } from '../../components/ui/Icons';
 import { ErrorBanner, OfflineBanner, SkeletonCard } from '../../components/ui/StatePrimitives';
-import { LanguageToggle, useI18n } from '../../i18n/I18nProvider';
+import { BrandWordmark, LanguageToggle, useI18n } from '../../i18n/I18nProvider';
 import { formatApiError, formatInr, isValidUuid } from './format';
 import { launchCashfreeCheckout } from './sdk';
 
@@ -152,7 +152,7 @@ export function DoorstepPayPage() {
         <div className="mx-auto flex max-w-[390px] items-center justify-between gap-2">
           <Link href="/" className="inline-flex items-center gap-2 text-champagne-gold no-underline">
             <ChevronLeftIcon size={20} />
-            <span className="font-brand text-lg font-bold tracking-wide">{t('brandName')}</span>
+            <span className="font-brand text-lg font-bold tracking-wide"><BrandWordmark /></span>
           </Link>
           <LanguageToggle />
         </div>

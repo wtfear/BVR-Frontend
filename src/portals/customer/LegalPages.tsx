@@ -1,6 +1,6 @@
 import { Link } from 'wouter';
 import { ChevronLeftIcon } from '../../components/ui/Icons';
-import { LanguageToggle, useI18n } from '../../i18n/I18nProvider';
+import { BrandWordmark, LanguageToggle } from '../../i18n/I18nProvider';
 
 export type LegalPageView =
   | 'about'
@@ -28,15 +28,13 @@ const MERCHANT = {
 };
 
 export function LegalPages({ view }: { view: LegalPageView }) {
-  const { t } = useI18n();
-
   return (
     <div className="min-h-screen w-full bg-royal-ivory text-dark-espresso flex flex-col">
       <header className="sticky top-0 z-30 border-b border-antique-gold bg-dark-espresso px-4 py-3 text-royal-ivory">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-2">
           <Link href="/" className="inline-flex items-center gap-2 text-champagne-gold no-underline">
             <ChevronLeftIcon size={20} />
-            <span className="font-brand text-lg font-bold tracking-wide">{t('brandName')}</span>
+            <span className="font-brand text-lg font-bold tracking-wide"><BrandWordmark /></span>
           </Link>
           <LanguageToggle />
         </div>

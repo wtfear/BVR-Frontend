@@ -176,3 +176,14 @@ export function LanguageToggle({ className = '', size = 'compact' }: LanguageTog
     </div>
   );
 }
+
+/** Responsive navbar brand wordmark: compact `BVR` on `< sm`, full brand on `>= sm`. */
+export function BrandWordmark() {
+  const { t } = useI18n();
+  return (
+    <>
+      <span className="sm:hidden">BVR</span>
+      <span className="hidden sm:inline">{t('brandName')}</span>
+    </>
+  );
+}

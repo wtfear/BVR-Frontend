@@ -119,6 +119,12 @@ export function CheckoutPage() {
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [otpCountdownSec, setOtpCountdownSec] = useState(300);
   const [codFirstOrderBlocked, setCodFirstOrderBlocked] = useState(false);
+  const sidRef = useRef(sid);
+  sidRef.current = sid;
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  const cartDirtyRef = useRef(false);
+  const cartSyncTimerRef = useRef<number | null>(null);
   const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
   const submitLockRef = useRef(false);
   const prepaidKeyRef = useRef<ScopedIdempotencyKey | null>(null);
@@ -149,8 +155,12 @@ export function CheckoutPage() {
   }, [codOtpPending]);
 
   const ensureSessionAndSyncCart = useCallback(
-    async (currentSid: string | null, forceNew = false, preserveError = false) => {
-      if (entries.length === 0) return;
+    async (
+      currentSid: string | null,
+      forceNew = false,
+      preserveError = false,
+    ): Promise<string | null> => {
+      if (entries.length === 0) return null;
       setSyncingCart(true);
       try {
         let activeSid = !forceNew && currentSid && isValidUuid(currentSid) ? currentSid : null;
@@ -161,6 +171,7 @@ export function CheckoutPage() {
             { staffAuth: false },
           );
           activeSid = created.session_id;
+          sidRef.current = activeSid;
           setSid(activeSid);
           writeStoredSessionId(activeSid);
           setMenuVersion(created.menu_version);
@@ -179,13 +190,15 @@ export function CheckoutPage() {
             payload,
             { staffAuth: false },
           );
+          cartDirtyRef.current = false;
           setSummary(nextSummary);
           setMenuVersion(nextSummary.menu_version);
-          if (!preserveError) {
+          if (!preserveError && stepRef.current === 'details') {
             setUnavailableIds([]);
             setMovShortfallPaise(null);
             setErrorBox(null);
           }
+          return activeSid;
         } catch (err) {
           if (err instanceof ApiClientError && err.code === 'SESSION_EXPIRED') {
             setDetailsResult(null);
@@ -194,6 +207,7 @@ export function CheckoutPage() {
               {},
               { staffAuth: false },
             );
+            sidRef.current = recreated.session_id;
             setSid(recreated.session_id);
             writeStoredSessionId(recreated.session_id);
             setMenuVersion(recreated.menu_version);
@@ -202,14 +216,15 @@ export function CheckoutPage() {
               payload,
               { staffAuth: false },
             );
+            cartDirtyRef.current = false;
             setSummary(retried);
             setMenuVersion(retried.menu_version);
-            if (!preserveError) {
+            if (!preserveError && stepRef.current === 'details') {
               setUnavailableIds([]);
               setMovShortfallPaise(null);
               setErrorBox(null);
             }
-            return;
+            return recreated.session_id;
           }
           throw err;
         }
@@ -247,6 +262,7 @@ export function CheckoutPage() {
           }
         }
         setErrorBox(formatApiError(err, locale));
+        return null;
       } finally {
         setSyncingCart(false);
       }
@@ -320,11 +336,23 @@ export function CheckoutPage() {
   // Re-sync cart when quantities or cooking note change after boot.
   useEffect(() => {
     if (bootLoading || entries.length === 0) return;
+    cartDirtyRef.current = true;
     setDetailsResult(null);
-    const timer = window.setTimeout(() => {
-      void ensureSessionAndSyncCart(sid);
+    if (cartSyncTimerRef.current !== null) {
+      window.clearTimeout(cartSyncTimerRef.current);
+    }
+    cartSyncTimerRef.current = window.setTimeout(() => {
+      cartSyncTimerRef.current = null;
+      if (stepRef.current === 'details') {
+        void ensureSessionAndSyncCart(sidRef.current);
+      }
     }, 250);
-    return () => window.clearTimeout(timer);
+    return () => {
+      if (cartSyncTimerRef.current !== null) {
+        window.clearTimeout(cartSyncTimerRef.current);
+        cartSyncTimerRef.current = null;
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entries, specialInstructions]);
 
@@ -466,16 +494,16 @@ export function CheckoutPage() {
     submitLockRef.current = true;
     setSubmitting(true);
     try {
-      let activeSid = sid && isValidUuid(sid) ? sid : null;
-      if (!activeSid) {
-        const created = await apiClient.post<CreateSessionResponse>(
-          '/checkout/sessions',
-          {},
-          { staffAuth: false },
-        );
-        activeSid = created.session_id;
-        setSid(activeSid);
-        writeStoredSessionId(activeSid);
+      if (cartSyncTimerRef.current !== null) {
+        window.clearTimeout(cartSyncTimerRef.current);
+        cartSyncTimerRef.current = null;
+      }
+      let activeSid = sidRef.current && isValidUuid(sidRef.current) ? sidRef.current : null;
+      if (!activeSid || cartDirtyRef.current) {
+        activeSid = await ensureSessionAndSyncCart(activeSid, false, true);
+        if (!activeSid) {
+          return;
+        }
       }
 
       const addressPayload = {
