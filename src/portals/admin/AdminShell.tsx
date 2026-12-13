@@ -4,7 +4,27 @@ import { AlertTriangleIcon, ShieldCheckIcon } from '../../components/ui/Icons';
 import { OfflineBanner, SseStatusBanner } from '../../components/ui/StatePrimitives';
 import { useAdmin } from './AdminContext';
 import type { AdminRouteView } from './index';
+import type { StoreAvailabilityResponse } from '../../api/types';
 import { formatIstTime } from './adminUtils';
+
+function formatStoreBadge(avail: StoreAvailabilityResponse): string {
+  switch (avail.state) {
+    case 'OPEN':
+      return 'Store Open';
+    case 'CLOSING_SOON':
+      return 'Closing Soon';
+    case 'FORCE_OPEN':
+      return 'Force Open';
+    case 'FORCE_CLOSED':
+      return 'Force Closed';
+    case 'CLOSED_HOLIDAY':
+      return 'Closed (Holiday)';
+    case 'CLOSED_SCHEDULED':
+      return 'Closed (Scheduled)';
+    default:
+      return avail.checkout_allowed ? 'Store Open' : 'Store Closed';
+  }
+}
 
 interface NavEntry {
   view: AdminRouteView;
@@ -301,10 +321,8 @@ export function AdminShell({
               }`}
             >
               {storeAvailability
-                ? storeAvailability.checkout_allowed
-                  ? `OPEN (${storeAvailability.state})`
-                  : `CLOSED (${storeAvailability.state})`
-                : 'STORE CHECKING'}
+                ? formatStoreBadge(storeAvailability)
+                : 'Checking Store…'}
             </span>
             <span
               className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${

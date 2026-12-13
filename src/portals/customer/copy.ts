@@ -92,7 +92,7 @@ export const CUSTOMER_COPY = {
     noDishesTitle: 'ఈ ఫిల్టర్‌కు వంటకాలు లేవు',
     noDishesBody: 'వేరే పేరు వెతకండి లేదా Veg ఫిల్టర్ తీసివేయండి.',
     clearFilters: 'ఫిల్టర్లు తీసివేయి',
-    addBtn: 'జోడించండి +',
+    addBtn: '+ జోడించు',
     choosePortion: 'పరిమాణం ఎంచుకోండి',
     optionsLabel: 'రకాలు',
     choosePortionRequired: 'పరిమాణాన్ని ఎంచుకోండి (తప్పనిసరి)',

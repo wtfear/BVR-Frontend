@@ -20,11 +20,18 @@ import {
 const DEFAULT_LAT = 17.0575;
 const DEFAULT_LNG = 79.2684;
 
-const REFERENCE_LANDMARKS = [
-  { name: 'Shivaji Statue', lat: 17.0575, lng: 79.2684 },
-  { name: 'Clock Tower', lat: 17.0542, lng: 79.2667 },
-  { name: 'NG College', lat: 17.0648, lng: 79.2591 },
-  { name: 'RTC Bus Stand', lat: 17.0504, lng: 79.2715 },
+const REFERENCE_LANDMARKS: ReadonlyArray<{
+  name: string;
+  lat: number;
+  lng: number;
+  dx: number;
+  dy: number;
+  anchor?: 'start' | 'end';
+}> = [
+  { name: 'Shivaji Statue', lat: 17.0575, lng: 79.2684, dx: 6, dy: -5, anchor: 'start' },
+  { name: 'Clock Tower', lat: 17.0542, lng: 79.2667, dx: -6, dy: 9, anchor: 'end' },
+  { name: 'NG College', lat: 17.0648, lng: 79.2591, dx: 6, dy: 3, anchor: 'start' },
+  { name: 'RTC Bus Stand', lat: 17.0504, lng: 79.2715, dx: 6, dy: 9, anchor: 'start' },
 ];
 
 // Approx meters per degree near 17° N
@@ -349,7 +356,14 @@ export function AdminZonesPage() {
                   return (
                     <g key={lm.name}>
                       <circle cx={p.x} cy={p.y} r="3" fill="#302314" />
-                      <text x={p.x + 5} y={p.y + 3} fontSize="9.5" fontWeight="bold" fill="#302314">
+                      <text
+                        x={p.x + lm.dx}
+                        y={p.y + lm.dy}
+                        textAnchor={lm.anchor ?? 'start'}
+                        fontSize="9.5"
+                        fontWeight="bold"
+                        fill="#302314"
+                      >
                         {lm.name}
                       </text>
                     </g>

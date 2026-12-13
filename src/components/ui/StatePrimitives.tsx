@@ -1,7 +1,9 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { SseConnectionState } from '../../api/sse';
 import { useI18n } from '../../i18n/I18nProvider';
 import { AlertTriangleIcon, ClockIcon, RefreshIcon, WifiOffIcon } from './Icons';
+
+const RECONNECT_BANNER_DELAY_MS = 3000;
 
 export interface OfflineBannerProps {
   message?: string;
@@ -54,18 +56,47 @@ export function SseStatusBanner({
   className = '',
 }: SseStatusBannerProps) {
   const { t } = useI18n();
+  const [showReconnecting, setShowReconnecting] = useState(false);
 
-  if (state === 'connected') {
+  useEffect(() => {
+    if (state !== 'reconnecting') {
+      setShowReconnecting(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowReconnecting(true), RECONNECT_BANNER_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [state]);
+
+  if (state === 'connected' || (state === 'reconnecting' && !showReconnecting)) {
     return null;
   }
 
   if (state === 'offline') {
     return (
-      <OfflineBanner
-        message={t('sseOffline')}
-        variant={variant}
-        className={className}
-      />
+      <div
+        role="status"
+        aria-live="polite"
+        className={`w-full px-4 py-2.5 flex items-center justify-between gap-3 border-b-2 ${
+          variant === 'rider'
+            ? 'bg-non-veg-red text-crisp-white border-dark-espresso font-extrabold'
+            : 'bg-danger-soft text-non-veg-red border-non-veg-red font-bold'
+        } ${className}`}
+      >
+        <div className="flex items-center gap-2.5 text-sm">
+          <WifiOffIcon size={18} className="shrink-0" />
+          <span>{t('sseOffline')}</span>
+        </div>
+        {onRefresh ? (
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg bg-non-veg-red px-3 py-1.5 text-xs font-bold text-crisp-white hover:opacity-95"
+          >
+            <RefreshIcon size={14} />
+            <span>{t('refresh')}</span>
+          </button>
+        ) : null}
+      </div>
     );
   }
 

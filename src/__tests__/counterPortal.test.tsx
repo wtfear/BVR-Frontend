@@ -237,7 +237,7 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
     await user.click(screen.getByRole('button', { name: 'Cancel Override' }));
     const confirmCancel = screen.getByRole('button', { name: /Confirm Cancel & Print Stop Slip/i });
     expect(confirmCancel).toBeDisabled();
-    await user.click(screen.getByRole('checkbox', { name: /verbal_kitchen_stop_confirmed/i }));
+    await user.click(screen.getByRole('checkbox', { name: /I have verbally confirmed with Kitchen to STOP COOKING/i }));
     expect(confirmCancel).toBeEnabled();
     await user.click(confirmCancel);
     await waitFor(() =>

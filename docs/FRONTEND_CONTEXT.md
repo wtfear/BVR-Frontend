@@ -33,7 +33,8 @@ BVR-frontend/
 │   ├── favicon.svg                   # Dark Espresso + Antique Gold BV monogram
 │   └── icons/                        # icon-192.png, icon-512.png, apple-touch-icon.png
 ├── scripts/
-│   └── verify-bundle.mjs             # Automated bundle budget, chunk isolation, security & PWA gate
+│   ├── verify-bundle.mjs             # Automated bundle budget, chunk isolation, security & PWA gate
+│   └── visual-qa.mjs                 # Playwright live-browser Chromium visual & layout QA runner (33 screens)
 ├── docs/
 │   ├── FRONTEND_CONTEXT.md           # This reference
 │   ├── BUILD_AND_AUDIT_LOG.md        # Phase F0-F7 log, AUD fixes, verify metrics, launch checklist
@@ -115,7 +116,7 @@ Automated build enforcement lives in `scripts/verify-bundle.mjs` and fails build
 
 - **Typography:** `--font-brand` serif (`Playfair Display`, Georgia/Times fallback) for headings/wordmarks; `--font-sans` (`system-ui`, `-apple-system`, `"Noto Sans Telugu"`, `Segoe UI`, `Roboto`) for body UI.
 - **Formatting & Utility Rules:** `.tabular-nums` on all prices (`₹`), order codes (`NLG-...`), timers, and PINs; `.telugu-leading` (`line-height: 1.5`) on Telugu labels (`I18nProvider` persists `'en' | 'te'` in `localStorage` under `bvr_lang` and sets `<html lang>`).
-- **UI Ergonomics:** Customer has zero fixed bottom tab navigation (`ADD +` / CTAs `>= 44px`, inline 3-chip portions, bottom sheet only for 4+ variants); Delivery primary actions & keypad `>= 56px`; KDS ticket buttons `>= 64px` with `16px` (`gap-4`) spacing and Cancel Ack CTA `>= 72px`.
+- **UI Ergonomics:** Customer has zero fixed bottom tab navigation (`ADD +` / CTAs `>= 44px`, inline 3-chip portions, bottom sheet only for 4+ variants); Delivery primary actions & keypad `>= 56px` (header `LanguageToggle` `>= 44px` inside `HandoverModal`); KDS ticket buttons `>= 64px` with `16px` (`gap-4`) spacing and Cancel Ack CTA `>= 72px`.
 
 ---
 
@@ -155,3 +156,4 @@ Automated build enforcement lives in `scripts/verify-bundle.mjs` and fails build
 | `npm run build` | Build production assets into `dist/` |
 | `npm run verify:bundle` | Enforce `BD-28` budget, chunk isolation, security & PWA gate against `dist/` |
 | `npm run verify` | Full CI gate: `typecheck` -> `test` -> `build` -> `verify:bundle` |
+| `node scripts/visual-qa.mjs` | Launch `vite preview` + Chromium Playwright QA across all 33 screens (`qa-screenshots/`, gitignored) |

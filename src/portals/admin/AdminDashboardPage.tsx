@@ -577,9 +577,9 @@ export function AdminDashboardPage() {
         {(
           [
             ['overview', 'Emergency Overrides'],
-            ['shifts', '7-Day IST Shifts (#50)'],
-            ['holidays', 'Festival Date Overrides (#51)'],
-            ['settings', 'Kitchen Mode, Pricing & Slip Config (#72)'],
+            ['shifts', '7-Day IST Shifts'],
+            ['holidays', 'Festival Date Overrides'],
+            ['settings', 'Kitchen Mode, Pricing & Slip Config'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -600,7 +600,7 @@ export function AdminDashboardPage() {
       {/* 1. Emergency Auto-Expiring Overrides */}
       {subTab === 'overview' ? (
         <AdminSectionCard
-          title="Emergency Manual Overrides (#52 / #53)"
+          title="Emergency Manual Overrides"
           subtitle="All manual closures or force-opens auto-expire in ≤ 12 hours — zero forgotten closures."
         >
           {pendingRoutes['#52'] ? (
@@ -643,7 +643,7 @@ export function AdminDashboardPage() {
                   onClick={() => void handleCreateOverride('FORCE_CLOSED', 1)}
                   className="min-h-10 rounded-lg bg-non-veg-red px-3.5 py-2 text-xs font-bold text-crisp-white disabled:opacity-60"
                 >
-                  FORCE_CLOSED · 1h
+                  Pause Store (1h)
                 </button>
                 <button
                   type="button"
@@ -651,23 +651,25 @@ export function AdminDashboardPage() {
                   onClick={() => void handleCreateOverride('FORCE_CLOSED', 2)}
                   className="min-h-10 rounded-lg bg-non-veg-red px-3.5 py-2 text-xs font-bold text-crisp-white disabled:opacity-60"
                 >
-                  FORCE_CLOSED · 2h
+                  Pause Store (2h)
                 </button>
-                <button
-                  type="button"
-                  disabled={busyKey !== null}
-                  onClick={() => void handleCreateOverride('FORCE_CLOSED', overrideHours)}
-                  className="min-h-10 rounded-lg border border-non-veg-red bg-danger-soft px-3.5 py-2 text-xs font-bold text-non-veg-red disabled:opacity-60"
-                >
-                  FORCE_CLOSED ({overrideHours}h)
-                </button>
+                {overrideHours !== 1 && overrideHours !== 2 ? (
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={() => void handleCreateOverride('FORCE_CLOSED', overrideHours)}
+                    className="min-h-10 rounded-lg border border-non-veg-red bg-danger-soft px-3.5 py-2 text-xs font-bold text-non-veg-red disabled:opacity-60"
+                  >
+                    Pause Store ({overrideHours}h)
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   disabled={busyKey !== null}
                   onClick={() => void handleCreateOverride('FORCE_OPEN', overrideHours)}
                   className="min-h-10 rounded-lg bg-veg-green px-3.5 py-2 text-xs font-bold text-crisp-white disabled:opacity-60"
                 >
-                  FORCE_OPEN ({overrideHours}h · Bypasses Cutoff)
+                  Force Open ({overrideHours}h · Bypass Cutoff)
                 </button>
               </div>
             </div>
@@ -720,7 +722,7 @@ export function AdminDashboardPage() {
                           onClick={() => void handleDeleteOverride(ov.id!)}
                           className="min-h-8 rounded border border-non-veg-red/50 bg-crisp-white px-2.5 text-xs font-bold text-non-veg-red hover:bg-danger-soft"
                         >
-                          Clear (#53)
+                          Clear Override
                         </button>
                       ) : null}
                     </li>
@@ -735,7 +737,7 @@ export function AdminDashboardPage() {
       {/* 2. Weekly 7-Day Split-Shift Schedules */}
       {subTab === 'shifts' ? (
         <AdminSectionCard
-          title="7-Day Split-Shift & Midnight-Crossing Schedule (A-1 / #50)"
+          title="7-Day Split-Shift & Midnight-Crossing Schedule"
           subtitle="Two daily IST service windows per weekday with pre-close order cutoffs."
           right={
             <button
@@ -853,7 +855,7 @@ export function AdminDashboardPage() {
       {/* 3. Festival / Holiday Date Overrides */}
       {subTab === 'holidays' ? (
         <AdminSectionCard
-          title="Festival & Holiday Date Overrides (A-2 / #51)"
+          title="Festival & Holiday Date Overrides"
           subtitle="Close all day for Sankranti / Ugadi or specify custom date hours."
         >
           {pendingRoutes['A-2'] || pendingRoutes['#51'] ? (
@@ -919,7 +921,7 @@ export function AdminDashboardPage() {
                 disabled={busyKey !== null}
                 className="min-h-10 rounded-lg bg-burnt-brown px-4 py-2 text-xs font-bold text-royal-ivory hover:bg-burnt-brown-hover"
               >
-                {busyKey === 'save-holiday' ? 'Saving…' : 'Save Date Override (#51)'}
+                {busyKey === 'save-holiday' ? 'Saving…' : 'Save Date Override'}
               </button>
             </form>
 
@@ -962,7 +964,7 @@ export function AdminDashboardPage() {
       {/* 4. Kitchen Operations Mode, Pricing Defaults & Thermal Print Slip Config */}
       {subTab === 'settings' ? (
         <AdminSectionCard
-          title="Kitchen Mode, Pricing Defaults & ESC/POS Slip Config (#71 / #72)"
+          title="Kitchen Mode, Pricing Defaults & ESC/POS Slip Config"
           subtitle="Safe mid-shift Kitchen Mode toggle freezes existing orders via kitchen_mode_snapshot."
         >
           {pendingRoutes['#71'] || pendingRoutes['#72'] ? (
@@ -1353,7 +1355,7 @@ export function AdminDashboardPage() {
               >
                 {busyKey === 'save-settings'
                   ? 'Saving Settings…'
-                  : 'Save Runtime Settings (#72)'}
+                  : 'Save Runtime Settings'}
               </button>
             </div>
           </form>

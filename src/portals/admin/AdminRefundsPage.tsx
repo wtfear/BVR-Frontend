@@ -20,6 +20,17 @@ import {
   shouldPreserveIdempotencyKey,
 } from './adminUtils';
 
+function isTerminalRefundStatus(status: string): boolean {
+  return (
+    status === 'REFUND_CONFIRMED' ||
+    status === 'CONFIRMED' ||
+    status === 'SUCCESS' ||
+    status === 'SETTLED' ||
+    status === 'COMPLETED' ||
+    status === 'MANUAL_DASHBOARD_CONFIRMED'
+  );
+}
+
 interface RefundRow {
   refund_id: string;
   order_id: string;
@@ -307,10 +318,7 @@ export function AdminRefundsPage() {
   };
 
   const filteredRefunds = refunds.filter((r) => {
-    const settled =
-      r.status === 'CONFIRMED' ||
-      r.status === 'SUCCESS' ||
-      r.status === 'MANUAL_DASHBOARD_CONFIRMED';
+    const settled = isTerminalRefundStatus(r.status);
     if (statusFilter === 'SETTLED') return settled;
     if (statusFilter === 'ACTIONABLE') return !settled;
     return true;
@@ -402,10 +410,7 @@ export function AdminRefundsPage() {
               </thead>
               <tbody>
                 {filteredRefunds.map((r) => {
-                  const settled =
-                    r.status === 'CONFIRMED' ||
-                    r.status === 'SUCCESS' ||
-                    r.status === 'MANUAL_DASHBOARD_CONFIRMED';
+                  const settled = isTerminalRefundStatus(r.status);
                   return (
                     <tr key={r.refund_id} className="border-b border-antique-gold/20">
                       <td className="p-2.5 font-mono font-bold text-dark-espresso">
@@ -464,8 +469,12 @@ export function AdminRefundsPage() {
                             </button>
                           </>
                         ) : (
-                          <span className="font-mono text-[11px] text-muted-ink">
-                            {r.refund_arn ?? r.cf_refund_id ?? 'Settled'}
+                          <span className="inline-flex items-center rounded-full bg-prepaid-soft px-2.5 py-0.5 font-mono text-[11px] font-bold text-prepaid-green">
+                            {r.refund_arn
+                              ? `Confirmed ✓ · ARN ${r.refund_arn}`
+                              : r.cf_refund_id
+                                ? `Confirmed ✓ · ${r.cf_refund_id}`
+                                : 'Confirmed ✓'}
                           </span>
                         )}
                       </td>

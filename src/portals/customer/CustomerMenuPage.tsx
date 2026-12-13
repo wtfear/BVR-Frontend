@@ -34,6 +34,11 @@ const MyOrdersDrawer = lazy(() =>
   import('./MyOrdersDrawer').then((m) => ({ default: m.MyOrdersDrawer })),
 );
 
+function formatOpenTimeIst(raw: string): string {
+  const trimmed = raw.trim();
+  return /\bIST$/i.test(trimmed) ? trimmed : `${trimmed} IST`;
+}
+
 export function CustomerMenuPage() {
   const { locale, t, pickText } = useI18n();
   const copy = CUSTOMER_COPY[locale];
@@ -191,7 +196,7 @@ export function CustomerMenuPage() {
       <header className="sticky top-0 z-30 border-b border-antique-gold bg-dark-espresso px-4 py-3 text-royal-ivory">
         <div className="mx-auto max-w-[390px]">
           <div className="flex items-center justify-between gap-2">
-            <h1 className="m-0 font-brand text-xl font-bold tracking-wide text-champagne-gold leading-none">
+            <h1 className="m-0 font-brand text-[17px] font-bold tracking-normal text-champagne-gold leading-none whitespace-nowrap sm:text-xl sm:tracking-wide">
               {t('brandName')}
             </h1>
 
@@ -254,7 +259,7 @@ export function CustomerMenuPage() {
             <p className="m-0 text-xs font-semibold leading-relaxed">
               {copy.storeClosedPrefix}{' '}
               {availability.next_open_ist
-                ? `${copy.opensAt} ${availability.next_open_ist} IST · `
+                ? `${copy.opensAt} ${formatOpenTimeIst(availability.next_open_ist)} · `
                 : ''}
               {copy.storeClosedBrowse}
             </p>
@@ -458,7 +463,7 @@ export function CustomerMenuPage() {
                             {!checkoutAllowed ? (
                               <span className="py-1.5 text-center text-[11px] font-semibold text-muted-ink tabular-nums">
                                 {availability?.next_open_ist
-                                  ? `${copy.opensAt} ${availability.next_open_ist}`
+                                  ? `${copy.opensAt} ${formatOpenTimeIst(availability.next_open_ist)}`
                                   : copy.closedLabel}
                               </span>
                             ) : activeQty > 0 && activeVariant ? (
@@ -537,7 +542,9 @@ export function CustomerMenuPage() {
                                     );
                                   }
                                 }}
-                                className="inline-flex min-h-[44px] w-full items-center justify-center rounded bg-burnt-brown px-2 text-sm font-bold text-royal-ivory hover:bg-burnt-brown-hover"
+                                className={`inline-flex min-h-[44px] w-full items-center justify-center rounded bg-burnt-brown px-1.5 whitespace-nowrap font-bold text-royal-ivory hover:bg-burnt-brown-hover ${
+                                  locale === 'te' ? 'text-xs' : 'text-sm'
+                                }`}
                               >
                                 {copy.addBtn}
                               </button>

@@ -132,11 +132,13 @@ export function useI18n(): I18nContextValue {
 
 export interface LanguageToggleProps {
   className?: string;
+  size?: 'compact' | 'touch';
 }
 
 /** Always renders the full untruncated "EN | తెలుగు" pill toggle. */
-export function LanguageToggle({ className = '' }: LanguageToggleProps) {
+export function LanguageToggle({ className = '', size = 'compact' }: LanguageToggleProps) {
   const { locale, setLocale } = useI18n();
+  const minHeightClass = size === 'touch' ? 'min-h-[44px]' : 'min-h-8';
 
   return (
     <div
@@ -148,7 +150,7 @@ export function LanguageToggle({ className = '' }: LanguageToggleProps) {
         type="button"
         onClick={() => setLocale('en')}
         aria-pressed={locale === 'en'}
-        className={`min-h-8 rounded-full px-2.5 py-1 transition-colors ${
+        className={`${minHeightClass} rounded-full px-2.5 py-1 transition-colors ${
           locale === 'en'
             ? 'bg-golden-champagne text-dark-espresso'
             : 'text-champagne-gold hover:text-royal-ivory'
@@ -163,7 +165,7 @@ export function LanguageToggle({ className = '' }: LanguageToggleProps) {
         type="button"
         onClick={() => setLocale('te')}
         aria-pressed={locale === 'te'}
-        className={`telugu-leading min-h-8 rounded-full px-2.5 py-1 transition-colors ${
+        className={`telugu-leading ${minHeightClass} rounded-full px-2.5 py-1 transition-colors ${
           locale === 'te'
             ? 'bg-golden-champagne text-dark-espresso'
             : 'text-champagne-gold hover:text-royal-ivory'

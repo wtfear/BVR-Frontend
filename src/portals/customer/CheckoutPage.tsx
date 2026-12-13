@@ -779,7 +779,7 @@ export function CheckoutPage() {
   return (
     <div
       className={`min-h-screen w-full bg-royal-ivory text-dark-espresso ${
-        step === 'details' ? 'pb-28' : 'pb-10'
+        step === 'details' ? 'pb-0 flex flex-col' : 'pb-10'
       }`}
     >
       {/* Compact Dark Espresso Top Bar */}
@@ -1268,30 +1268,28 @@ export function CheckoutPage() {
               </label>
             </section>
 
-            {/* Floating Dark Espresso Dock */}
-            <div className="fixed inset-x-0 bottom-3 z-40 px-3">
-              <div className="mx-auto max-w-[390px] overflow-hidden rounded-[10px] border border-antique-gold/60 bg-dark-espresso text-royal-ivory shadow-[var(--shadow-warm)]">
-                <div className="h-0.5 w-full bg-golden-champagne" aria-hidden="true" />
-                <div className="flex items-center justify-between gap-3 px-4 py-3">
-                  <div className="text-sm font-bold tabular-nums">
-                    Total {formatInr(grandTotalPaise)}
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={
-                      submitting ||
-                      syncingCart ||
-                      !checkoutAllowed ||
-                      !isOnline ||
-                      !dpdpConsent ||
-                      unavailableIds.length > 0 ||
-                      (movShortfallPaise !== null && movShortfallPaise > 0)
-                    }
-                    className="min-h-[44px] rounded-lg bg-golden-champagne px-4 py-2 text-sm font-extrabold text-dark-espresso hover:bg-champagne-gold disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {submitting ? 'Checking…' : copy.continueToPayment}
-                  </button>
+            {/* Full-Width Docked Dark Espresso Bar (in-flow below DPDP so zero form fields are obscured) */}
+            <div className="mt-4 w-full border-t border-antique-gold/60 bg-dark-espresso text-royal-ivory shadow-[0_-4px_18px_rgba(48,35,20,0.12)]">
+              <div className="h-0.5 w-full bg-golden-champagne" aria-hidden="true" />
+              <div className="mx-auto flex max-w-[390px] items-center justify-between gap-3 px-4 py-3">
+                <div className="text-sm font-bold tabular-nums">
+                  Total {formatInr(grandTotalPaise)}
                 </div>
+                <button
+                  type="submit"
+                  disabled={
+                    submitting ||
+                    syncingCart ||
+                    !checkoutAllowed ||
+                    !isOnline ||
+                    !dpdpConsent ||
+                    unavailableIds.length > 0 ||
+                    (movShortfallPaise !== null && movShortfallPaise > 0)
+                  }
+                  className="min-h-[44px] rounded-lg bg-golden-champagne px-4 py-2 text-sm font-extrabold text-dark-espresso hover:bg-champagne-gold disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {submitting ? 'Checking…' : copy.continueToPayment}
+                </button>
               </div>
             </div>
           </form>

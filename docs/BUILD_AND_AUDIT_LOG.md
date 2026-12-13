@@ -20,6 +20,7 @@ Chronological ground-truth ledger covering Phases **F0–F7**, defensive securit
 | **Phase F5b — Admin Console** | Full 9-view Admin Console (`/admin`, `menu`, `zones`, `staff`, `refunds`, `customers`, `reports`, `ratings`, `health`) wiring `#50`–`#79`, `#33`–`#34`, `A-1`–`A-8`, `A-16`–`A-22`, SVG radius zone visualizer (`RADIUS`), `print_slip_config` ASCII validator, DPDP POST lookup & `ANONYMIZE` gate, OTP-gated Recovery Codes, graceful `404`/`501` staging notices | `15bf408` |
 | **Phase F6 — Test Suite & Bundle Gate** | Initial Vitest + `verify:bundle` scaffolding (`f5eed61`), consolidated into 8 production failure-sector test files, extended 6-check bundle/security gate in `scripts/verify-bundle.mjs`, and 4 production bug fixes | `4aa3e3c` |
 | **Phase F7 — Network-First PWA & Icons** | `public/sw.js` (`bvr-shell-v1`), prod SW registration in `src/main.tsx`, Royal Editorial Express SVG/PNG brand icons (`favicon.svg`, `192×192`, `512×512`, `180×180` Apple touch), extended PWA assertions in `scripts/verify-bundle.mjs` & `src/__tests__/pwa.test.ts` | `e92a23b` |
+| **Visual QA & Polish (`P1` / `P2`)** | Playwright QA runner (`scripts/visual-qa.mjs`), resolved `P1` (`IST` dedup, Checkout Step 1 docked bottom bar, settled refund row lock, Delivery modal `LanguageToggle` `44px`) & `P2` (Telugu `+ జోడించు`, `390px` header wrap, clean operator labels, Zones landmark offsets, `<3s` quiet SSE reconnect) across all 33 screens | Head (`main`) |
 
 ---
 
@@ -40,16 +41,18 @@ Chronological ground-truth ledger covering Phases **F0–F7**, defensive securit
 
 ---
 
-## 3. Production Bugs Caught & Fixed During Phase F6–F7 (`4aa3e3c` / `e92a23b`)
+## 3. Production Bugs Caught & Fixed (Phase F6–F7 + Visual QA Polish)
 
 1. **`CheckoutPage.tsx` (`ITEM_OUT_OF_STOCK` Recovery):** Extracted `err.details.unavailable_variant_ids` on `#7` Prepaid, `#9` COD, and `#10` COD OTP failures, and preserved `unavailableIds` when `ensureSessionAndSyncCart(..., preserveError = true)` re-syncs cart totals so the user's `"Remove Unavailable Items"` prompt remains visible.
 2. **`OrderTrackerPage.tsx` (`spacedPin` Guard):** Added null-safe check `pinData?.delivery_pin ? ... : ''` preventing a render crash if `delivery_pin` is missing in an unexpected payload.
 3. **`CounterSettlementsPage.tsx` (Variance Gate):** Locked settlement Submit button (`disabled={... || (needsNote && discrepancyNote.trim().length < 5)}`) at UI level whenever actual counted cash differs from expected cash.
 4. **`CounterBoardPage.tsx` + `CounterModals.tsx` (1-Tap `409 RIDER_OFF_DUTY` Handoff):** Passed `initialOffDutyRider` when opening `RiderDispatchModal` from a 1-tap rider chip so counter staff immediately see `"Mark On-Duty & Assign Anyway"` instead of repeating the tap.
+5. **Visual QA `P1` Fixes:** Deduplicated `"IST"` suffix on Store Closed banner (`CustomerMenuPage.tsx`); replaced floating Step 1 pill on `CheckoutPage.tsx` with a full-width in-flow docked Dark Espresso footer below DPDP; disabled `Execute PG`/`Manual ARN` on terminal refund statuses (`REFUND_CONFIRMED`, `SETTLED`, `COMPLETED`, `CONFIRMED`, `SUCCESS`, `MANUAL_DASHBOARD_CONFIRMED`) in `AdminRefundsPage.tsx`; upgraded `HandoverModal` `LanguageToggle` to `size="touch"` (`min-h-[44px]`).
+6. **Visual QA `P2` Fixes:** Shortened Telugu add button to `+ జోడించు` (`copy.ts` + `whitespace-nowrap` in `CustomerMenuPage.tsx`); eliminated `390px` `"BANGARU VAKILI"` / `"· RIDER"` wrap in Customer & Delivery headers; removed raw snake_case/enum/endpoint copy (`verbal_kitchen_stop_confirmed` in `CounterModals.tsx`, duplicate `1h` override button & `OPEN (OPEN)` in `AdminDashboardPage.tsx` / `AdminShell.tsx`); spaced `AdminZonesPage.tsx` Nalgonda landmark labels; suppressed `SseStatusBanner` during `< 3s` transient `reconnecting` states (`StatePrimitives.tsx`).
 
 ---
 
-## 4. Verified Metrics (`npm run verify` on `e92a23b`)
+## 4. Verified Metrics (`npm run verify` + Chromium Visual QA)
 
 - **`npm run typecheck`:** `0` TypeScript errors (`tsc --noEmit`).
 - **`npm run test` (`vitest run`):** **9 / 9 test files passed, 30 / 30 tests passed** in `jsdom` (with mocked `apiClient`, mocked `EventSource`, stubbed SDK/Turnstile loaders, simulated SW `CacheStorage`, and `fake-indexeddb`):
@@ -63,9 +66,9 @@ Chronological ground-truth ledger covering Phases **F0–F7**, defensive securit
   - `customerCheckout.test.tsx`: `3/3`
   - `adminPortal.test.tsx`: `9/9`
 - **`npm run build` + `npm run verify:bundle`:**
-  - Customer `/` initial load (`index-UaqUk-o7.js` + `index-D-uo4Aw-.js` + `FssaiIcon-BKXxGx9W.js` + `index-DWSm9Dpc.css`): **331.97 KiB raw | 97.35 KiB gzipped** (limit `115.00 KiB`) | **83.81 KiB Brotli** (limit `95.00 KiB`).
-  - Isolation & PWA integrity checks: `Dexie` and SVG QR encoder isolated to `delivery-DdU3qATj.js`; zero `ZodError`; zero external CDN URLs; referrer meta present; zero localhost API URLs in built JS; all PWA shell files (`sw.js`, `manifest.webmanifest`, `favicon.svg`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`) verified non-empty with `/api/` and non-`GET` guards in `dist/sw.js`.
-- **Automated Chromium QA (`vite preview` on `dist/` + mocked `/api/*`):** Executed across 33 viewports/states (`390×844` mobile & `1366×768` desktop) — `0` `pageerror`, `0` `console.error`, `0` failed assets, `0` horizontal overflow, KDS zero-PII verified, and verified touch targets (`44px`/`48px` Customer, `56px` Delivery actions/keypad, `64px` KDS buttons, `72px` KDS Cancel Ack).
+  - Customer `/` initial load (`index-izi7HQig.js` + `index-D9-gQgre.js` + `FssaiIcon-DHwfDZpD.js` + `index-CEtWoFWl.css`): **333.72 KiB raw | 97.71 KiB gzipped** (limit `115.00 KiB`) | **84.08 KiB Brotli** (limit `95.00 KiB`).
+  - Isolation & PWA integrity checks: `Dexie` and SVG QR encoder isolated to `delivery-CoBh7Tp8.js`; zero `ZodError`; zero external CDN URLs; referrer meta present; zero localhost API URLs in built JS; all PWA shell files (`sw.js`, `manifest.webmanifest`, `favicon.svg`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`) verified non-empty with `/api/` and non-`GET` guards in `dist/sw.js`.
+- **Automated Chromium QA (`node scripts/visual-qa.mjs` against `vite preview` on `dist/` + mocked `/api/*`):** Executed across 33 viewports/states (`390×844` mobile & `1366×768` desktop) — `0` `pageerror`, `0` `console.error`, `0` failed assets, `0` horizontal overflow, KDS zero-PII verified, and verified touch targets (`44px`/`48px` Customer, `56px` Delivery actions/keypad + `44px` modal switcher, `64px` KDS buttons, `72px` KDS Cancel Ack).
 
 ---
 
@@ -81,10 +84,5 @@ Chronological ground-truth ledger covering Phases **F0–F7**, defensive securit
    - `{{SUPPORT_PHONE}}`
 2. **Backend Slice `2.14`–`2.16` & `BD-08` Provisional Route Sync (`wtfear/BVR`):**
    - Admin routes flagged `PENDING` in `docs/backend-ref/ROUTE_MANIFEST.md` (`A-1` `/admin/store/schedules`, `A-2` `/admin/store/date-overrides`, `A-3` `/admin/store/overrides`, `A-4` `/admin/device-tokens`, `A-7` `/refunds`, `A-8` `/admin/customers`) plus Slice `2.14`–`2.16` endpoints currently degrade gracefully via `PendingEndpointNotice` (`404`/`501`) and must be verified against live backend handlers once merged.
-3. **Optional Visual QA Polish Backlog (Captured Without `src/` Edits):**
-   - Fix `"IST IST"` duplicate suffix on Store Closed banner (`CustomerMenuPage.tsx`).
-   - Adjust Checkout Step 1 floating CTA overlap across `Home | Work | Other` chips (`CheckoutPage.tsx`).
-   - Hide/disable `Execute PG (#33)` and `Manual ARN (#34)` buttons on `REFUND_CONFIRMED` rows (`AdminRefundsPage.tsx`).
-   - Polish `390px` header wrapping (`BANGARU VAKILI` / `· RIDER`), Telugu `ADD +` (`జోడించండి\n+`) wrapping, and developer enum copy (`verbal_kitchen_stop_confirmed`, duplicate `1h` close button in `AdminDashboardPage.tsx`, landmark label spacing in `AdminZonesPage.tsx`).
-4. **Live End-to-End Integration Smoke Test (`wtfear/BVR`):**
+3. **Live End-to-End Integration Smoke Test (`wtfear/BVR`):**
    - Run full E2E checks against a live Fastify + PostgreSQL instance: real Cashfree sandbox/production checkout + return verification (`#12`), real Cloudflare Turnstile key (`VITE_TURNSTILE_SITE_KEY`), `VITE_CASHFREE_MODE=production`, WhatsApp OTP & `131042` alert simulation (`A-24`/`A-25`), real SSE reconnect (`Last-Event-ID`), ST-13 thermal print-agent WebSocket flow, and real-device Service Worker offline reload for Delivery PWA (`/delivery`).

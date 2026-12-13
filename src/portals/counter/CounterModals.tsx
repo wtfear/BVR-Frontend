@@ -127,7 +127,7 @@ export function CancelOrRejectModal({
               />
               <span className="tabular-nums">
                 I have verbally confirmed with Kitchen to STOP COOKING {order.display_code}{' '}
-                (verbal_kitchen_stop_confirmed — Required)
+                (Verbal confirmation required · వంటగదిలో వంట ఆపమని ఫోన్‌లో నిర్ధారించబడింది)
               </span>
             </label>
           ) : null}
