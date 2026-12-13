@@ -180,6 +180,39 @@ if (!sawDeliveryQr) {
   fail('Sanity check failed: QR encoder signature missing from delivery chunk');
 }
 
+// 4. PWA Service Worker & Brand Icons Integrity
+const requiredPwaFiles = [
+  'sw.js',
+  'manifest.webmanifest',
+  'favicon.svg',
+  path.join('icons', 'icon-192.png'),
+  path.join('icons', 'icon-512.png'),
+  path.join('icons', 'apple-touch-icon.png'),
+];
+
+for (const relFile of requiredPwaFiles) {
+  const absFile = path.join(DIST_DIR, relFile);
+  if (!fs.existsSync(absFile)) {
+    fail(`Missing required PWA output file in dist/: ${relFile}`);
+    continue;
+  }
+  const stat = fs.statSync(absFile);
+  if (stat.size <= 0) {
+    fail(`PWA output file in dist/ is empty: ${relFile}`);
+  }
+}
+
+const distSwPath = path.join(DIST_DIR, 'sw.js');
+if (fs.existsSync(distSwPath)) {
+  const swBody = fs.readFileSync(distSwPath, 'utf8');
+  if (!swBody.includes("startsWith('/api/')")) {
+    fail("dist/sw.js is missing the '/api/' bypass guard");
+  }
+  if (!swBody.includes("method !== 'GET'")) {
+    fail("dist/sw.js is missing the non-GET bypass guard");
+  }
+}
+
 if (!process.exitCode) {
-  console.log('[verify:bundle] PASS: Customer `/` bundle within budget and isolation checks clean.');
+  console.log('[verify:bundle] PASS: Customer `/` bundle within budget, PWA assets present, and isolation checks clean.');
 }

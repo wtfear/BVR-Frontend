@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientError, apiClient } from '../api/client';
@@ -379,8 +379,8 @@ describe('Sector 5 — Counter ST-13 Operations, Printers, Custody & Settlements
 
     await screen.findByText(/Settle Shift Cash — Ravi/i);
     const actualInput = screen.getByLabelText(/Actual Cash Counted/i);
-    await user.clear(actualInput);
-    await user.type(actualInput, '500');
+    await waitFor(() => expect(actualInput).toHaveValue(540));
+    fireEvent.change(actualInput, { target: { value: '500' } });
 
     // Variance (-₹40) requires discrepancy_note >= 5 chars before Submit unlocks
     const submitAckBtn = screen.getByRole('button', { name: /Acknowledge ₹500 \(-₹40 variance\)/i });
