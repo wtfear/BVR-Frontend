@@ -20,7 +20,9 @@ Chronological ground-truth ledger covering Phases **F0–F7**, defensive securit
 | **Phase F5b — Admin Console** | Full 9-view Admin Console (`/admin`, `menu`, `zones`, `staff`, `refunds`, `customers`, `reports`, `ratings`, `health`) wiring `#50`–`#79`, `#33`–`#34`, `A-1`–`A-8`, `A-16`–`A-22`, SVG radius zone visualizer (`RADIUS`), `print_slip_config` ASCII validator, DPDP POST lookup & `ANONYMIZE` gate, OTP-gated Recovery Codes, graceful `404`/`501` staging notices | `15bf408` |
 | **Phase F6 — Test Suite & Bundle Gate** | Initial Vitest + `verify:bundle` scaffolding (`f5eed61`), consolidated into 8 production failure-sector test files, extended 6-check bundle/security gate in `scripts/verify-bundle.mjs`, and 4 production bug fixes | `4aa3e3c` |
 | **Phase F7 — Network-First PWA & Icons** | `public/sw.js` (`bvr-shell-v1`), prod SW registration in `src/main.tsx`, Royal Editorial Express SVG/PNG brand icons (`favicon.svg`, `192×192`, `512×512`, `180×180` Apple touch), extended PWA assertions in `scripts/verify-bundle.mjs` & `src/__tests__/pwa.test.ts` | `e92a23b` |
-| **Visual QA & Polish (`P1` / `P2`)** | Playwright QA runner (`scripts/visual-qa.mjs`), resolved `P1` (`IST` dedup, Checkout Step 1 docked bottom bar, settled refund row lock, Delivery modal `LanguageToggle` `44px`) & `P2` (Telugu `+ జోడించు`, `390px` header wrap, clean operator labels, Zones landmark offsets, `<3s` quiet SSE reconnect) across all 33 screens | Head (`main`) |
+| **Visual QA & Polish (`P1` / `P2`)** | Playwright QA runner (`scripts/visual-qa.mjs`), resolved `P1` (`IST` dedup, Checkout Step 1 docked bottom bar, settled refund row lock, Delivery modal `LanguageToggle` `44px`) & `P2` (Telugu `+ జోడించు`, `390px` header wrap, clean operator labels, Zones landmark offsets, `<3s` quiet SSE reconnect) across all 33 screens | `faae43a` |
+| **Mobile Header & Cart Sync Race Fix** | Added compact `BVR` mobile wordmark (`< 640px`) in `BrandWordmark` across Customer, Delivery, and Auth headers; fixed debounced `CheckoutPage.tsx` cart-sync race guard | `0e21793` |
+| **Env-Wired Cashfree KYC Fields** | Typed 7 optional `VITE_MERCHANT_*` / `VITE_SUPPORT_*` / `VITE_GRIEVANCE_OFFICER_NAME` vars in `src/vite-env.d.ts`, documented empty keys in `.env.example`, wired `LegalPages.tsx` `readEnv()` with safe non-sensitive fallbacks (real details stored strictly in gitignored `.env.local`) | `73d973f` |
 
 ---
 
@@ -65,23 +67,17 @@ Chronological ground-truth ledger covering Phases **F0–F7**, defensive securit
   - `counterPortal.test.tsx`: `2/2`
   - `customerCheckout.test.tsx`: `3/3`
   - `adminPortal.test.tsx`: `9/9`
-- **`npm run build` + `npm run verify:bundle`:**
-  - Customer `/` initial load (`index-izi7HQig.js` + `index-D9-gQgre.js` + `FssaiIcon-DHwfDZpD.js` + `index-CEtWoFWl.css`): **333.72 KiB raw | 97.71 KiB gzipped** (limit `115.00 KiB`) | **84.08 KiB Brotli** (limit `95.00 KiB`).
-  - Isolation & PWA integrity checks: `Dexie` and SVG QR encoder isolated to `delivery-CoBh7Tp8.js`; zero `ZodError`; zero external CDN URLs; referrer meta present; zero localhost API URLs in built JS; all PWA shell files (`sw.js`, `manifest.webmanifest`, `favicon.svg`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`) verified non-empty with `/api/` and non-`GET` guards in `dist/sw.js`.
+- **`npm run build` + `npm run verify:bundle` (verified at `73d973f`):**
+  - Customer `/` initial load (`index-BeiTaKvR.js` + `index-C7JOCISq.js` + `FssaiIcon-BnACk5ps.js` + `index-BOSw4P5o.css`): **333.97 KiB raw | 97.78 KiB gzipped** (limit `115.00 KiB`) | **84.17 KiB Brotli** (limit `95.00 KiB`).
+  - Isolation & PWA integrity checks: `Dexie` and SVG QR encoder isolated to `delivery-CgoiplS_.js`; zero `ZodError`; zero external CDN URLs; referrer meta present; zero localhost API URLs in built JS; all PWA shell files (`sw.js`, `manifest.webmanifest`, `favicon.svg`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`) verified non-empty with `/api/` and non-`GET` guards in `dist/sw.js`.
 - **Automated Chromium QA (`node scripts/visual-qa.mjs` against `vite preview` on `dist/` + mocked `/api/*`):** Executed across 33 viewports/states (`390×844` mobile & `1366×768` desktop) — `0` `pageerror`, `0` `console.error`, `0` failed assets, `0` horizontal overflow, KDS zero-PII verified, and verified touch targets (`44px`/`48px` Customer, `56px` Delivery actions/keypad + `44px` modal switcher, `64px` KDS buttons, `72px` KDS Cancel Ack).
 
 ---
 
 ## 5. Remaining Pre-Launch Checklist
 
-1. **Populate 7 Cashfree KYC Legal Placeholders (`src/portals/customer/LegalPages.tsx`):**
-   - `{{GRIEVANCE_OFFICER_NAME}}`
-   - `{{MERCHANT_ADDRESS}}`
-   - `{{MERCHANT_FSSAI}}`
-   - `{{MERCHANT_GSTIN}}`
-   - `{{MERCHANT_LEGAL_NAME}}`
-   - `{{SUPPORT_EMAIL}}`
-   - `{{SUPPORT_PHONE}}`
+1. **Production Cashfree KYC Env Configuration (`src/portals/customer/LegalPages.tsx`):**
+   - Code wiring is complete (`73d973f`: `VITE_MERCHANT_LEGAL_NAME`, `VITE_MERCHANT_ADDRESS`, `VITE_MERCHANT_FSSAI`, `VITE_MERCHANT_GSTIN`, `VITE_SUPPORT_PHONE`, `VITE_SUPPORT_EMAIL`, `VITE_GRIEVANCE_OFFICER_NAME` with safe non-sensitive fallbacks); verify production build CI/host env values and confirm `VITE_MERCHANT_GSTIN` registration status before live Cashfree review.
 2. **Backend Slice `2.14`–`2.16` & `BD-08` Provisional Route Sync (`wtfear/BVR`):**
    - Admin routes flagged `PENDING` in `docs/backend-ref/ROUTE_MANIFEST.md` (`A-1` `/admin/store/schedules`, `A-2` `/admin/store/date-overrides`, `A-3` `/admin/store/overrides`, `A-4` `/admin/device-tokens`, `A-7` `/refunds`, `A-8` `/admin/customers`) plus Slice `2.14`–`2.16` endpoints currently degrade gracefully via `PendingEndpointNotice` (`404`/`501`) and must be verified against live backend handlers once merged.
 3. **Live End-to-End Integration Smoke Test (`wtfear/BVR`):**
