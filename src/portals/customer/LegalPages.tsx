@@ -17,14 +17,22 @@ const LEGAL_NAV: ReadonlyArray<{ view: LegalPageView; href: string; label: strin
   { view: 'refund-policy', href: '/refund-policy', label: 'Refund Policy' },
 ];
 
+const readEnv = (value: string | undefined, fallback: string): string => {
+  const trimmed = value?.trim();
+  return trimmed && trimmed.length > 0 ? trimmed : fallback;
+};
+
 const MERCHANT = {
-  legalName: 'Nagaraju Restaurant ({{MERCHANT_LEGAL_NAME}})',
-  address: 'Near Shivaji Statue, Nalgonda, Telangana 508001 ({{MERCHANT_ADDRESS}})',
-  fssai: '{{MERCHANT_FSSAI}}',
-  gstin: '{{MERCHANT_GSTIN}}',
-  phone: '{{SUPPORT_PHONE}}',
-  email: '{{SUPPORT_EMAIL}}',
-  grievanceOfficer: '{{GRIEVANCE_OFFICER_NAME}}',
+  legalName: readEnv(import.meta.env.VITE_MERCHANT_LEGAL_NAME, 'Bangaru Vakili Family Restaurant'),
+  address: readEnv(import.meta.env.VITE_MERCHANT_ADDRESS, 'Nalgonda, Telangana 508001'),
+  fssai: readEnv(import.meta.env.VITE_MERCHANT_FSSAI, 'Configured in merchant environment'),
+  gstin: readEnv(import.meta.env.VITE_MERCHANT_GSTIN, 'Not Registered / Available on Tax Invoice'),
+  phone: readEnv(import.meta.env.VITE_SUPPORT_PHONE, 'Restaurant Support Desk (Nalgonda)'),
+  email: readEnv(import.meta.env.VITE_SUPPORT_EMAIL, 'Restaurant Support Email'),
+  grievanceOfficer: readEnv(
+    import.meta.env.VITE_GRIEVANCE_OFFICER_NAME,
+    'Authorized Signatory — Bangaru Vakili',
+  ),
 };
 
 export function LegalPages({ view }: { view: LegalPageView }) {
