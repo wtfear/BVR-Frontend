@@ -666,6 +666,33 @@ async function setupRoutes(page, state) {
         rss_mb: 162,
       });
     }
+    if (p === '/api/admin/customers/lookup' && method === 'POST') {
+      return ok({
+        customer: {
+          id: 'cust-nalgonda-1',
+          name: 'Srinivas Rao',
+          phone_masked: '+91******1223',
+          delivered_orders_count: 12,
+          open_orders: 1,
+          is_blocked: false,
+          created_at: '2026-10-01T10:00:00Z',
+          last_order_at: new Date().toISOString(),
+        },
+      });
+    }
+    const custPatchMatch = p.match(/^\/api\/admin\/customers\/([^/]+)$/);
+    if (custPatchMatch && method === 'PATCH') {
+      let body = {};
+      try {
+        body = req.postDataJSON() ?? {};
+      } catch {
+        // ignore invalid body
+      }
+      return ok({
+        id: decodeURIComponent(custPatchMatch[1]),
+        is_blocked: Boolean(body.is_blocked),
+      });
+    }
 
     return ok({ ok: true });
   });

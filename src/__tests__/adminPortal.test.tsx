@@ -226,8 +226,7 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
     // #58 PATCH item omits variants key strictly
     const nameInput = screen.getByLabelText('Name (EN)');
     await waitFor(() => expect(nameInput).toHaveValue('Chicken Dum Biryani'));
-    await user.clear(nameInput);
-    await user.type(nameInput, 'Royal Chicken Biryani');
+    fireEvent.change(nameInput, { target: { value: 'Royal Chicken Biryani' } });
     await user.click(screen.getByRole('button', { name: /Save Dish Changes \(#58\)/i }));
     await waitFor(() => expect(patchSpy).toHaveBeenCalled());
     const patchBody = patchSpy.mock.calls[0]?.[1] as Record<string, unknown>;
@@ -387,7 +386,7 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
     );
   });
 
-  it('Customers uses POST body for A-8 lookup and locks #76 until ANONYMIZE typed; Health handles 404/501 cleanly and gates Recovery Codes behind 6-digit OTP', async () => {
+  it('Customers uses A-8 lookup (phone & NLG display_code), A-26 PATCH block/unblock, open_orders #76 hint & ANONYMIZE gate; Health handles 404/501 and OTP recovery codes', async () => {
     const getSpy = vi.spyOn(apiClient, 'get').mockImplementation((path) => {
       if (path === '/admin/health') {
         return Promise.reject(new ApiClientError(501, 'NOT_IMPLEMENTED', 'Health route pending'));
@@ -395,19 +394,23 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
       throw new Error(`Unexpected GET ${path}`);
     });
 
-    const postSpy = vi.spyOn(apiClient, 'post').mockImplementation((path) => {
-      if (path === '/admin/customers') {
+    const postSpy = vi.spyOn(apiClient, 'post').mockImplementation((path, body) => {
+      if (path === '/admin/customers/lookup') {
+        const req = body as { phone?: string; display_code?: string };
+        if (req.display_code === 'NLG-261213-101') {
+          return Promise.resolve({ customer: null });
+        }
         return Promise.resolve({
-          customers: [
-            {
-              id: 'cust-42',
-              name: 'Venkat Rao',
-              phone_e164: '+919848012345',
-              delivered_orders_count: 5,
-              total_spent_paise: 245000,
-              cod_eligible: true,
-            },
-          ],
+          customer: {
+            id: 'cust-42',
+            name: 'Venkat Rao',
+            phone_masked: '+91******2345',
+            delivered_orders_count: 5,
+            open_orders: req.phone === '9848012345' ? 1 : 0,
+            is_blocked: false,
+            created_at: '2026-10-01T10:00:00Z',
+            last_order_at: '2026-12-12T12:00:00Z',
+          },
         });
       }
       if (path === '/admin/customers/cust-42/anonymize') {
@@ -428,6 +431,14 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
       throw new Error(`Unexpected POST ${path}`);
     });
 
+    const patchSpy = vi.spyOn(apiClient, 'patch').mockImplementation((path, body) => {
+      if (path === '/admin/customers/cust-42') {
+        const b = body as { is_blocked: boolean; reason: string };
+        return Promise.resolve({ id: 'cust-42', is_blocked: b.is_blocked });
+      }
+      throw new Error(`Unexpected PATCH ${path}`);
+    });
+
     const user = userEvent.setup();
     const { unmount } = render(
       <I18nProvider>
@@ -435,22 +446,68 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
       </I18nProvider>,
     );
 
-    await user.type(
-      screen.getByPlaceholderText(/Exact mobile \(\+91XXXXXXXXXX\) or order code/i),
-      '9848012345',
-    );
+    const searchInput = screen.getByPlaceholderText(/Exact mobile \(\+91XXXXXXXXXX\) or order code/i);
+    await user.type(searchInput, '9848012345');
     await user.click(screen.getByRole('button', { name: 'Lookup Customer' }));
 
     await waitFor(() =>
       expect(postSpy).toHaveBeenCalledWith(
-        '/admin/customers',
-        { action: 'LOOKUP', query: '9848012345' },
+        '/admin/customers/lookup',
+        { phone: '9848012345' },
         { staffAuth: true },
       ),
     );
     expect(getSpy).not.toHaveBeenCalled();
 
-    await screen.findByText(/Mobile: \+919848012345/i);
+    expect(await screen.findByText(/Mobile: \+91\*{6}2345/i)).toBeInTheDocument();
+    expect(screen.getByText(/Open orders detected \(1\):/i)).toBeInTheDocument();
+    expect(screen.getByText(/Created:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Last Order:/i)).toBeInTheDocument();
+
+    // A-26 Block Customer -> Unblock Customer via PATCH /admin/customers/:id
+    const reasonInput = screen.getByLabelText(/Block \/ Unblock Customer Audit Reason/i);
+    await user.type(reasonInput, 'Repeated COD rejections');
+    await user.click(screen.getByRole('button', { name: /Block Customer \(A-26\)/i }));
+
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith(
+        '/admin/customers/cust-42',
+        { is_blocked: true, reason: 'Repeated COD rejections' },
+        { staffAuth: true },
+      ),
+    );
+    expect(await screen.findByRole('button', { name: /Unblock Customer \(A-26\)/i })).toBeInTheDocument();
+
+    await user.type(reasonInput, 'Manager review cleared');
+    await user.click(screen.getByRole('button', { name: /Unblock Customer \(A-26\)/i }));
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith(
+        '/admin/customers/cust-42',
+        { is_blocked: false, reason: 'Manager review cleared' },
+        { staffAuth: true },
+      ),
+    );
+    expect(await screen.findByRole('button', { name: /Block Customer \(A-26\)/i })).toBeInTheDocument();
+
+    // A-8 Display code lookup (normalized uppercase) returning customer: null shows clean empty state without ErrorBanner
+    fireEvent.change(searchInput, { target: { value: 'nlg-261213-101' } });
+    await user.click(screen.getByRole('button', { name: 'Lookup Customer' }));
+
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith(
+        '/admin/customers/lookup',
+        { display_code: 'NLG-261213-101' },
+        { staffAuth: true },
+      ),
+    );
+    expect(await screen.findByText(/No matching customer found/i)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // Re-lookup customer without open orders -> #76 DPDP Anonymize requires ANONYMIZE
+    fireEvent.change(searchInput, { target: { value: '+919848012345' } });
+    await user.click(screen.getByRole('button', { name: 'Lookup Customer' }));
+    await screen.findByText(/Mobile: \+91\*{6}2345/i);
+
     await user.click(screen.getByRole('button', { name: /Anonymize Customer PII \(#76\)/i }));
 
     const confirmAnon = screen.getByRole('button', { name: 'Confirm Irreversible Erasure' });

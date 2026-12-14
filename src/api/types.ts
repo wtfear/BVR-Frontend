@@ -1182,6 +1182,41 @@ export interface AdminHealthResponse {
   rss_mb: number;
 }
 
+export type AdminCustomerLookupBody =
+  | { phone: string }
+  | { display_code: string };
+
+export interface AdminCustomerSummary {
+  id: string;
+  name: string | null;
+  phone_masked: string | null;
+  delivered_orders_count: number;
+  open_orders: number;
+  is_blocked: boolean;
+  created_at: string;
+  last_order_at: string | null;
+}
+
+export interface AdminCustomerLookupResponse {
+  customer: AdminCustomerSummary | null;
+}
+
+export interface AdminCustomerBlockBody {
+  is_blocked: boolean;
+  reason: string;
+}
+
+export interface AdminCustomerBlockResponse {
+  id: string;
+  is_blocked: boolean;
+}
+
+export interface AdminCustomerAnonymizeResponse {
+  customer_id: string;
+  anonymized_at: string;
+  orders_scrubbed: number;
+}
+
 // ============================================================================
 // 9. Server-Sent Events (contracts/sse.ts — all 13 event types)
 // ============================================================================

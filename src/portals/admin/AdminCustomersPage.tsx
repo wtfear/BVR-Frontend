@@ -1,6 +1,14 @@
 import { useCallback, useRef, useState } from 'react';
 import { apiClient } from '../../api/client';
-import type { OrderDetail } from '../../api/types';
+import type {
+  AdminCustomerAnonymizeResponse,
+  AdminCustomerBlockBody,
+  AdminCustomerBlockResponse,
+  AdminCustomerLookupBody,
+  AdminCustomerLookupResponse,
+  AdminCustomerSummary,
+  OrderDetail,
+} from '../../api/types';
 import { EmptyState, ErrorBanner } from '../../components/ui/StatePrimitives';
 import { AdminModal, AdminSectionCard, PendingEndpointNotice } from './AdminUi';
 import {
@@ -11,49 +19,47 @@ import {
   shouldPreserveIdempotencyKey,
 } from './adminUtils';
 
-interface AdminCustomerRecord {
-  id: string;
-  customer_id?: string;
-  name: string | null;
-  phone_e164?: string;
-  phone_masked?: string;
-  cod_eligible?: boolean;
-  cod_blocked?: boolean;
-  cod_block_reason?: string | null;
-  delivered_orders_count?: number;
-  total_spent_paise?: number;
+interface AdminCustomerView extends AdminCustomerSummary {
   anonymized_at?: string | null;
 }
 
-interface AnonymizeResponse {
-  customer_id: string;
-  anonymized_at: string;
-  orders_scrubbed: number;
+const DISPLAY_CODE_RE = /^NLG-\d{6}-\d{3,}$/;
+
+function buildCustomerLookupPayload(rawInput: string): AdminCustomerLookupBody | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+  if (/^nlg-/i.test(trimmed)) {
+    const upper = trimmed.toUpperCase();
+    return DISPLAY_CODE_RE.test(upper) ? { display_code: upper } : null;
+  }
+  return { phone: trimmed };
 }
 
 export function AdminCustomersPage() {
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [pendingA8, setPendingA8] = useState(false);
+  const [notFoundQuery, setNotFoundQuery] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
 
-  const [customers, setCustomers] = useState<AdminCustomerRecord[]>([]);
-  const [selected, setSelected] = useState<AdminCustomerRecord | null>(null);
+  const [customers, setCustomers] = useState<AdminCustomerView[]>([]);
+  const [selected, setSelected] = useState<AdminCustomerView | null>(null);
 
-  // COD block/unblock form
-  const [codReason, setCodReason] = useState('');
-  const [codBusy, setCodBusy] = useState(false);
+  // Customer block / unblock form (A-26)
+  const [blockReason, setBlockReason] = useState('');
+  const [blockBusy, setBlockBusy] = useState(false);
 
   // DPDP Anonymize (#76)
   const [anonModalTarget, setAnonModalTarget] = useState<{
     id: string;
     label: string;
+    openOrders: number;
   } | null>(null);
   const [anonReason, setAnonReason] = useState('Customer DPDP Act 2023 erasure request verified');
   const [anonConfirmText, setAnonConfirmText] = useState('');
   const [anonBusy, setAnonBusy] = useState(false);
-  const [anonResult, setAnonResult] = useState<AnonymizeResponse | null>(null);
+  const [anonResult, setAnonResult] = useState<AdminCustomerAnonymizeResponse | null>(null);
 
   // Direct customer UUID / order lookup fallback
   const [directUuid, setDirectUuid] = useState('');
@@ -64,27 +70,37 @@ export function AdminCustomersPage() {
 
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
-    const q = query.trim();
-    if (!q) return;
+    const trimmed = query.trim();
+    if (!trimmed) return;
+
+    const payload = buildCustomerLookupPayload(trimmed);
+    if (!payload) {
+      setErrorMsg('Order code must match NLG-YYMMDD-NNN (e.g. NLG-261213-101).');
+      return;
+    }
+
     setSearching(true);
     setErrorMsg(null);
     setNoticeMsg(null);
+    setNotFoundQuery(null);
     try {
-      // Security: send customer mobile or order code inside POST JSON body, never in URL query logs
-      const res = await apiClient.post<
-        { customers?: AdminCustomerRecord[]; customer?: AdminCustomerRecord } | AdminCustomerRecord[]
-      >('/admin/customers', { action: 'LOOKUP', query: q }, { staffAuth: true });
+      // Security: send customer mobile or order display_code in POST JSON body, never in URL query logs
+      const res = await apiClient.post<AdminCustomerLookupResponse>(
+        '/admin/customers/lookup',
+        payload,
+        { staffAuth: true },
+      );
 
-      const list = Array.isArray(res)
-        ? res
-        : res.customers
-          ? res.customers
-          : res.customer
-            ? [res.customer]
-            : [];
-      setCustomers(list);
       setPendingA8(false);
-      setSelected(list[0] ?? null);
+      if (!res.customer) {
+        setCustomers([]);
+        setSelected(null);
+        setNotFoundQuery('display_code' in payload ? payload.display_code : payload.phone);
+        return;
+      }
+
+      setCustomers([res.customer]);
+      setSelected(res.customer);
     } catch (err) {
       if (isPendingEndpointError(err)) {
         setPendingA8(true);
@@ -117,51 +133,43 @@ export function AdminCustomersPage() {
     }
   };
 
-  const handleToggleCod = async (target: AdminCustomerRecord, block: boolean) => {
-    if (codReason.trim().length < 3) {
-      setErrorMsg('Enter a short reason for changing customer COD eligibility.');
+  const handleToggleBlock = async (target: AdminCustomerView, block: boolean) => {
+    const cleanReason = blockReason.trim();
+    if (cleanReason.length < 3) {
+      setErrorMsg('Enter an audit reason (min 3 characters) to block or unblock this customer.');
       return;
     }
-    const id = target.customer_id ?? target.id;
-    setCodBusy(true);
+    setBlockBusy(true);
     setErrorMsg(null);
     setNoticeMsg(null);
     try {
-      await apiClient.post(
-        '/admin/customers',
-        {
-          action: block ? 'BLOCK_COD' : 'UNBLOCK_COD',
-          customer_id: id,
-          reason: codReason.trim(),
-        },
+      const body: AdminCustomerBlockBody = {
+        is_blocked: block,
+        reason: cleanReason,
+      };
+      const res = await apiClient.patch<AdminCustomerBlockResponse>(
+        `/admin/customers/${encodeURIComponent(target.id)}`,
+        body,
         { staffAuth: true },
       );
+
       setNoticeMsg(
-        `${target.name ?? id} COD status updated to ${block ? 'COD Blocked' : 'COD Unlocked'}.`,
+        `${target.name ?? res.id} status updated to ${res.is_blocked ? 'Blocked' : 'Active'}.`,
       );
       setCustomers((prev) =>
-        prev.map((c) =>
-          (c.customer_id ?? c.id) === id
-            ? { ...c, cod_eligible: !block, cod_blocked: block, cod_block_reason: codReason.trim() }
-            : c,
-        ),
+        prev.map((c) => (c.id === res.id ? { ...c, is_blocked: res.is_blocked } : c)),
       );
-      if (selected && (selected.customer_id ?? selected.id) === id) {
-        setSelected({
-          ...selected,
-          cod_eligible: !block,
-          cod_blocked: block,
-          cod_block_reason: codReason.trim(),
-        });
-      }
-      setCodReason('');
+      setSelected((prev) =>
+        prev && prev.id === res.id ? { ...prev, is_blocked: res.is_blocked } : prev,
+      );
+      setBlockReason('');
     } catch (err) {
       if (isPendingEndpointError(err)) {
         setPendingA8(true);
       }
       setErrorMsg(extractAdminError(err).message);
     } finally {
-      setCodBusy(false);
+      setBlockBusy(false);
     }
   };
 
@@ -183,7 +191,7 @@ export function AdminCustomersPage() {
     setAnonBusy(true);
     setErrorMsg(null);
     try {
-      const res = await apiClient.post<AnonymizeResponse>(
+      const res = await apiClient.post<AdminCustomerAnonymizeResponse>(
         `/admin/customers/${encodeURIComponent(anonModalTarget.id)}/anonymize`,
         { reason: cleanReason },
         {
@@ -198,16 +206,25 @@ export function AdminCustomersPage() {
       setAnonConfirmText('');
       setCustomers((prev) =>
         prev.map((c) =>
-          (c.customer_id ?? c.id) === res.customer_id
+          c.id === res.customer_id
             ? {
                 ...c,
                 name: 'DPDP-ANON',
-                phone_e164: undefined,
-                phone_masked: 'Redacted',
+                phone_masked: null,
                 anonymized_at: res.anonymized_at,
               }
             : c,
         ),
+      );
+      setSelected((prev) =>
+        prev && prev.id === res.customer_id
+          ? {
+              ...prev,
+              name: 'DPDP-ANON',
+              phone_masked: null,
+              anonymized_at: res.anonymized_at,
+            }
+          : prev,
       );
       setNoticeMsg(
         `Customer ${res.customer_id} anonymized (${res.orders_scrubbed} order records scrubbed).`,
@@ -223,16 +240,12 @@ export function AdminCustomersPage() {
     }
   }, [anonConfirmText, anonModalTarget, anonReason]);
 
-  const selectedBlocked = selected
-    ? Boolean(selected.cod_blocked) || selected.cod_eligible === false
-    : false;
-
   return (
     <div className="space-y-4">
       {pendingA8 ? (
         <PendingEndpointNotice
-          endpoint="POST /api/admin/customers (A-8)"
-          detail="Provisional route A-8 (Customer lookup + COD block/unblock) returned 404/501. Direct Order UUID inspection (#27) and DPDP Anonymization by Customer UUID (#76) below remain ready."
+          endpoint="POST /api/admin/customers/lookup (A-8) & PATCH /api/admin/customers/:id (A-26)"
+          detail="Customer lookup or block/unblock route returned 404/501. Direct Order UUID inspection (#27) and DPDP Anonymization by Customer UUID (#76) below remain ready."
         />
       ) : null}
       {errorMsg ? <ErrorBanner message={errorMsg} /> : null}
@@ -260,7 +273,7 @@ export function AdminCustomersPage() {
       ) : null}
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        {/* Exact-Match Lookup */}
+        {/* Exact-Match Lookup (A-8) */}
         <div className="xl:col-span-7 space-y-4">
           <AdminSectionCard
             title="Exact-Match Customer Directory Lookup (A-8)"
@@ -287,8 +300,12 @@ export function AdminCustomersPage() {
             <div className="mt-4">
               {customers.length === 0 ? (
                 <EmptyState
-                  title="Search by exact mobile or order code"
-                  description="For DPDP minimization, customer lists are fetched strictly on exact-match lookup."
+                  title={notFoundQuery ? 'No matching customer found' : 'Search by exact mobile or order code'}
+                  description={
+                    notFoundQuery
+                      ? `No customer matched "${notFoundQuery}". Verify the exact mobile number or NLG-YYMMDD-NNN order code.`
+                      : 'For DPDP minimization, customer lists are fetched strictly on exact-match lookup.'
+                  }
                 />
               ) : (
                 <div className="overflow-x-auto">
@@ -296,57 +313,51 @@ export function AdminCustomersPage() {
                     <thead>
                       <tr className="border-b border-antique-gold/30 bg-warm-ivory text-[11px] font-bold uppercase text-muted-ink">
                         <th className="p-2.5">Customer</th>
-                        <th className="p-2.5">Mobile</th>
+                        <th className="p-2.5">Mobile (Masked)</th>
                         <th className="p-2.5">Orders</th>
-                        <th className="p-2.5">COD Status</th>
+                        <th className="p-2.5">Account Status</th>
                         <th className="p-2.5 text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {customers.map((c) => {
-                        const cid = c.customer_id ?? c.id;
-                        const blocked = Boolean(c.cod_blocked) || c.cod_eligible === false;
-                        return (
-                          <tr key={cid} className="border-b border-antique-gold/20">
-                            <td className="p-2.5 font-bold text-dark-espresso">
-                              {c.name ?? 'Customer'}
-                            </td>
-                            <td className="p-2.5 font-mono tabular-nums">
-                              {c.phone_e164 ?? c.phone_masked ?? '—'}
-                            </td>
-                            <td className="p-2.5 tabular-nums">
-                              {c.delivered_orders_count ?? 0} orders
-                              {typeof c.total_spent_paise === 'number'
-                                ? ` · ${formatInr(c.total_spent_paise)}`
-                                : ''}
-                            </td>
-                            <td className="p-2.5">
-                              {c.anonymized_at ? (
-                                <span className="rounded-full bg-warm-ivory px-2 py-0.5 text-[10px] font-bold text-muted-ink">
-                                  Anonymized
-                                </span>
-                              ) : blocked ? (
-                                <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-non-veg-red">
-                                  COD Blocked
-                                </span>
-                              ) : (
-                                <span className="rounded-full bg-prepaid-soft px-2 py-0.5 text-[10px] font-bold text-prepaid-green">
-                                  COD Unlocked
-                                </span>
-                              )}
-                            </td>
-                            <td className="p-2.5 text-right">
-                              <button
-                                type="button"
-                                onClick={() => setSelected(c)}
-                                className="rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1 font-bold"
-                              >
-                                Manage
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
+                      {customers.map((c) => (
+                        <tr key={c.id} className="border-b border-antique-gold/20">
+                          <td className="p-2.5 font-bold text-dark-espresso">
+                            {c.name ?? 'Customer'}
+                          </td>
+                          <td className="p-2.5 font-mono tabular-nums">
+                            {c.phone_masked ?? 'Redacted'}
+                          </td>
+                          <td className="p-2.5 tabular-nums">
+                            {c.delivered_orders_count} delivered
+                            {c.open_orders > 0 ? ` · ${c.open_orders} open` : ''}
+                          </td>
+                          <td className="p-2.5">
+                            {c.anonymized_at ? (
+                              <span className="rounded-full bg-warm-ivory px-2 py-0.5 text-[10px] font-bold text-muted-ink">
+                                Anonymized
+                              </span>
+                            ) : c.is_blocked ? (
+                              <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold text-non-veg-red">
+                                Blocked
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-prepaid-soft px-2 py-0.5 text-[10px] font-bold text-prepaid-green">
+                                Active
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setSelected(c)}
+                              className="rounded border border-antique-gold/50 bg-crisp-white px-2.5 py-1 font-bold"
+                            >
+                              Manage
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
@@ -380,22 +391,31 @@ export function AdminCustomersPage() {
           </AdminSectionCard>
         </div>
 
-        {/* Right Panel: COD Block + DPDP Erasure */}
+        {/* Right Panel: Customer Block/Unblock (A-26) + DPDP Erasure (#76) */}
         <div className="xl:col-span-5 space-y-4">
           {selected ? (
             <AdminSectionCard
               title={selected.name ?? 'Selected Customer'}
-              subtitle={`UUID: ${selected.customer_id ?? selected.id}`}
+              subtitle={`UUID: ${selected.id}`}
             >
               <div className="space-y-4 text-xs">
-                <div className="rounded-lg border border-antique-gold/30 bg-warm-ivory/60 p-3">
+                <div className="rounded-lg border border-antique-gold/30 bg-warm-ivory/60 p-3 space-y-1.5 tabular-nums">
                   <p className="m-0 font-bold">
-                    Mobile: {selected.phone_e164 ?? selected.phone_masked ?? 'Redacted'}
+                    Mobile: {selected.phone_masked ?? 'Redacted'}
                   </p>
-                  <p className="m-0 mt-1 text-muted-ink">
-                    Current Status:{' '}
-                    <strong>{selectedBlocked ? 'COD Blocked' : 'COD Eligible'}</strong>
-                    {selected.cod_block_reason ? ` — ${selected.cod_block_reason}` : ''}
+                  <p className="m-0 text-dark-espresso">
+                    Delivered Orders: <strong>{selected.delivered_orders_count}</strong> · Open Orders:{' '}
+                    <strong>{selected.open_orders}</strong>
+                  </p>
+                  <p className="m-0 text-muted-ink">
+                    Customer Status:{' '}
+                    <strong className={selected.is_blocked ? 'text-non-veg-red' : 'text-prepaid-green'}>
+                      {selected.is_blocked ? 'Blocked' : 'Active'}
+                    </strong>
+                  </p>
+                  <p className="m-0 text-muted-ink">
+                    Created: {formatIstDateTime(selected.created_at)} IST · Last Order:{' '}
+                    {selected.last_order_at ? `${formatIstDateTime(selected.last_order_at)} IST` : 'Never'}
                   </p>
                 </div>
 
@@ -403,30 +423,30 @@ export function AdminCustomersPage() {
                   <>
                     <div className="space-y-2 border-b border-antique-gold/25 pb-4">
                       <label className="block font-bold">
-                        COD Block / Unblock Audit Reason
+                        Block / Unblock Customer Audit Reason
                         <input
                           type="text"
-                          value={codReason}
-                          onChange={(e) => setCodReason(e.target.value)}
-                          placeholder="e.g., 2 doorstep COD rejections / Manager override"
+                          value={blockReason}
+                          onChange={(e) => setBlockReason(e.target.value)}
+                          placeholder="e.g., Repeated COD rejections / Manager review"
                           className="mt-1 w-full rounded-lg border border-antique-gold/50 px-3 py-2"
                         />
                       </label>
                       <button
                         type="button"
-                        disabled={codBusy}
-                        onClick={() => void handleToggleCod(selected, !selectedBlocked)}
+                        disabled={blockBusy}
+                        onClick={() => void handleToggleBlock(selected, !selected.is_blocked)}
                         className={`min-h-10 w-full rounded-lg font-bold ${
-                          selectedBlocked
+                          selected.is_blocked
                             ? 'bg-veg-green text-crisp-white'
                             : 'border border-non-veg-red bg-danger-soft text-non-veg-red'
                         }`}
                       >
-                        {codBusy
+                        {blockBusy
                           ? 'Updating…'
-                          : selectedBlocked
-                            ? 'Unblock Cash on Delivery (A-8)'
-                            : 'Block from Cash on Delivery (A-8)'}
+                          : selected.is_blocked
+                            ? 'Unblock Customer (A-26)'
+                            : 'Block Customer (A-26)'}
                       </button>
                     </div>
 
@@ -437,13 +457,19 @@ export function AdminCustomersPage() {
                       <p className="m-0 text-[11px] text-dark-espresso">
                         Scrubs customer name, mobile, and street address across all tables while retaining anonymized GST tax totals (`#76`).
                       </p>
+                      {selected.open_orders > 0 ? (
+                        <div className="rounded-md border border-cod-orange/50 bg-cod-fill px-2.5 py-2 text-[11px] font-semibold text-rust-brown">
+                          Open orders detected ({selected.open_orders}): backend refuses DPDP erasure while open orders are active.
+                        </div>
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => {
                           setAnonConfirmText('');
                           setAnonModalTarget({
-                            id: selected.customer_id ?? selected.id,
-                            label: selected.name ?? selected.customer_id ?? selected.id,
+                            id: selected.id,
+                            label: selected.name ?? selected.id,
+                            openOrders: selected.open_orders,
                           });
                         }}
                         className="min-h-10 w-full rounded-lg bg-non-veg-red font-bold text-crisp-white"
@@ -484,6 +510,7 @@ export function AdminCustomersPage() {
                   setAnonModalTarget({
                     id: directUuid.trim(),
                     label: directUuid.trim(),
+                    openOrders: 0,
                   });
                 }}
                 className="min-h-10 rounded-lg border border-non-veg-red bg-danger-soft px-4 font-bold text-non-veg-red disabled:opacity-50"
@@ -508,6 +535,11 @@ export function AdminCustomersPage() {
             <div className="rounded-lg border border-non-veg-red bg-danger-soft p-3 text-non-veg-red font-semibold">
               This permanently overwrites name, mobile number, and delivery addresses with redacted placeholders across customer and historical order tables. Financial GST tax ledger rows stay intact.
             </div>
+            {anonModalTarget.openOrders > 0 ? (
+              <div className="rounded-lg border border-cod-orange/50 bg-cod-fill p-2.5 font-semibold text-rust-brown">
+                Customer currently has {anonModalTarget.openOrders} open order(s); erasure will fail until those orders are closed.
+              </div>
+            ) : null}
 
             <label className="block font-bold">
               Audit Reason (required)
