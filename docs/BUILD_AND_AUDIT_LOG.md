@@ -23,6 +23,8 @@ Chronological ground-truth ledger covering Phases **F0–F7**, defensive securit
 | **Visual QA & Polish (`P1` / `P2`)** | Playwright QA runner (`scripts/visual-qa.mjs`), resolved `P1` (`IST` dedup, Checkout Step 1 docked bottom bar, settled refund row lock, Delivery modal `LanguageToggle` `44px`) & `P2` (Telugu `+ జోడించు`, `390px` header wrap, clean operator labels, Zones landmark offsets, `<3s` quiet SSE reconnect) across all 33 screens | `faae43a` |
 | **Mobile Header & Cart Sync Race Fix** | Added compact `BVR` mobile wordmark (`< 640px`) in `BrandWordmark` across Customer, Delivery, and Auth headers; fixed debounced `CheckoutPage.tsx` cart-sync race guard | `0e21793` |
 | **Env-Wired Cashfree KYC Fields** | Typed 7 optional `VITE_MERCHANT_*` / `VITE_SUPPORT_*` / `VITE_GRIEVANCE_OFFICER_NAME` vars in `src/vite-env.d.ts`, documented empty keys in `.env.example`, wired `LegalPages.tsx` `readEnv()` with safe non-sensitive fallbacks (real details stored strictly in gitignored `.env.local`) | `73d973f` |
+| **Claude Code Handoff Docs** | Added `CLAUDE.md`, `docs/SESSION_STATE.md`, and `docs/DECISIONS.md` (`FD-01`–`FD-10`) and synced commit table | `3e80194` |
+| **API `DELETE` Body & CSV Refresh Fixes** | Updated `apiClient.delete` to send `body: options?.body ?? {}` (`Content-Type: application/json`), fixed `AdminReportsPage.tsx` GST CSV `401` refresh to call `POST /api/auth/staff/refresh` with `'{}'` JSON body, and added Vitest assertions (`31/31` tests passing) | `main` (`fix(api)`) |
 
 ---
 
@@ -51,13 +53,14 @@ Chronological ground-truth ledger covering Phases **F0–F7**, defensive securit
 4. **`CounterBoardPage.tsx` + `CounterModals.tsx` (1-Tap `409 RIDER_OFF_DUTY` Handoff):** Passed `initialOffDutyRider` when opening `RiderDispatchModal` from a 1-tap rider chip so counter staff immediately see `"Mark On-Duty & Assign Anyway"` instead of repeating the tap.
 5. **Visual QA `P1` Fixes:** Deduplicated `"IST"` suffix on Store Closed banner (`CustomerMenuPage.tsx`); replaced floating Step 1 pill on `CheckoutPage.tsx` with a full-width in-flow docked Dark Espresso footer below DPDP; disabled `Execute PG`/`Manual ARN` on terminal refund statuses (`REFUND_CONFIRMED`, `SETTLED`, `COMPLETED`, `CONFIRMED`, `SUCCESS`, `MANUAL_DASHBOARD_CONFIRMED`) in `AdminRefundsPage.tsx`; upgraded `HandoverModal` `LanguageToggle` to `size="touch"` (`min-h-[44px]`).
 6. **Visual QA `P2` Fixes:** Shortened Telugu add button to `+ జోడించు` (`copy.ts` + `whitespace-nowrap` in `CustomerMenuPage.tsx`); eliminated `390px` `"BANGARU VAKILI"` / `"· RIDER"` wrap in Customer & Delivery headers; removed raw snake_case/enum/endpoint copy (`verbal_kitchen_stop_confirmed` in `CounterModals.tsx`, duplicate `1h` override button & `OPEN (OPEN)` in `AdminDashboardPage.tsx` / `AdminShell.tsx`); spaced `AdminZonesPage.tsx` Nalgonda landmark labels; suppressed `SseStatusBanner` during `< 3s` transient `reconnecting` states (`StatePrimitives.tsx`).
+7. **Backend-Integration `DELETE` & Admin CSV Refresh Fixes (`src/api/client.ts`, `src/portals/admin/AdminReportsPage.tsx`):** Updated `apiClient.delete` to send `body: options?.body ?? {}` so Fastify CSRF/JSON body validation succeeds on `#20`, `#53`, `#56`, `#59`, `#62`, `#79`; updated `AdminReportsPage.tsx` GST CSV export `401` retry from stale `/auth/refresh` (empty body) to `POST /api/auth/staff/refresh` with `Content-Type: application/json` and `'{}'`.
 
 ---
 
 ## 4. Verified Metrics (`npm run verify` + Chromium Visual QA)
 
 - **`npm run typecheck`:** `0` TypeScript errors (`tsc --noEmit`).
-- **`npm run test` (`vitest run`):** **9 / 9 test files passed, 30 / 30 tests passed** in `jsdom` (with mocked `apiClient`, mocked `EventSource`, stubbed SDK/Turnstile loaders, simulated SW `CacheStorage`, and `fake-indexeddb`):
+- **`npm run test` (`vitest run`):** **9 / 9 test files passed, 31 / 31 tests passed** in `jsdom` (with mocked `apiClient`, mocked `EventSource`, stubbed SDK/Turnstile loaders, simulated SW `CacheStorage`, and `fake-indexeddb`):
   - `sseResilience.test.ts`: `2/2`
   - `pwa.test.ts`: `2/2`
   - `kdsPortal.test.tsx`: `1/1`
@@ -66,10 +69,10 @@ Chronological ground-truth ledger covering Phases **F0–F7**, defensive securit
   - `customerPostOrder.test.tsx`: `4/4`
   - `counterPortal.test.tsx`: `2/2`
   - `customerCheckout.test.tsx`: `3/3`
-  - `adminPortal.test.tsx`: `9/9`
-- **`npm run build` + `npm run verify:bundle` (verified at `73d973f`):**
-  - Customer `/` initial load (`index-BeiTaKvR.js` + `index-C7JOCISq.js` + `FssaiIcon-BnACk5ps.js` + `index-BOSw4P5o.css`): **333.97 KiB raw | 97.78 KiB gzipped** (limit `115.00 KiB`) | **84.17 KiB Brotli** (limit `95.00 KiB`).
-  - Isolation & PWA integrity checks: `Dexie` and SVG QR encoder isolated to `delivery-CgoiplS_.js`; zero `ZodError`; zero external CDN URLs; referrer meta present; zero localhost API URLs in built JS; all PWA shell files (`sw.js`, `manifest.webmanifest`, `favicon.svg`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`) verified non-empty with `/api/` and non-`GET` guards in `dist/sw.js`.
+  - `adminPortal.test.tsx`: `10/10`
+- **`npm run build` + `npm run verify:bundle`:**
+  - Customer `/` initial load (`index-BQQ0J2TR.js` + `index-BxMwJxj8.js` + `FssaiIcon-SJWa0pkh.js` + `index-DeAlWetF.css`): **334.03 KiB raw | 97.80 KiB gzipped** (limit `115.00 KiB`) | **84.11 KiB Brotli** (limit `95.00 KiB`).
+  - Isolation & PWA integrity checks: `Dexie` and SVG QR encoder isolated to `delivery-DbJ7CUcR.js`; zero `ZodError`; zero external CDN URLs; referrer meta present; zero localhost API URLs in built JS; all PWA shell files (`sw.js`, `manifest.webmanifest`, `favicon.svg`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`) verified non-empty with `/api/` and non-`GET` guards in `dist/sw.js`.
 - **Automated Chromium QA (`node scripts/visual-qa.mjs` against `vite preview` on `dist/` + mocked `/api/*`):** Executed across 33 viewports/states (`390×844` mobile & `1366×768` desktop) — `0` `pageerror`, `0` `console.error`, `0` failed assets, `0` horizontal overflow, KDS zero-PII verified, and verified touch targets (`44px`/`48px` Customer, `56px` Delivery actions/keypad + `44px` modal switcher, `64px` KDS buttons, `72px` KDS Cancel Ack).
 
 ---

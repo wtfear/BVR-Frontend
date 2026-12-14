@@ -75,9 +75,11 @@ export function AdminReportsPage() {
 
       let res = await fetch(url, { credentials: 'include' });
       if (res.status === 401) {
-        const refRes = await fetch(`${base}/auth/refresh`, {
+        const refRes = await fetch(`${base}/auth/staff/refresh`, {
           method: 'POST',
           credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
         });
         if (refRes.ok) {
           res = await fetch(url, { credentials: 'include' });

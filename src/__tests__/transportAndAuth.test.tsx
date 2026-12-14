@@ -222,6 +222,14 @@ describe('Sector 1 — Transport, CSRF, Idempotency, Auth & Terminal Pairing', (
     const jsonInit = fetchMock.mock.calls[5]?.[1];
     expect(jsonInit?.credentials).toBe('include');
     expect((jsonInit?.headers as Headers).get('Content-Type')).toBe('application/json');
+
+    await apiClient.delete('/customer/addresses/123');
+    const [delUrl, delInit] = fetchMock.mock.calls[6] ?? [];
+    expect(delUrl).toBe('/api/customer/addresses/123');
+    expect(delInit?.method).toBe('DELETE');
+    expect(delInit?.credentials).toBe('include');
+    expect((delInit?.headers as Headers).get('Content-Type')).toBe('application/json');
+    expect(delInit?.body).toBe('{}');
   });
 
   it('/staff/login handles AUTH_LOCKED_COOLDOWN timer, Admin 2FA OTP / Resend / 10-char Crockford recovery code, and forced pin_change_required -> /staff/change-pin', async () => {

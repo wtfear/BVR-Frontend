@@ -7,12 +7,12 @@ Current handoff snapshot for Bangaru Vakili Frontend (`wtfear/BVR-Frontend`). Up
 ## 1. Repository & Verification Snapshot
 
 - **Branch:** `main`
-- **Last Verified Code/Build HEAD:** `73d973f` (`chore: wire KYC legal fields via env vars with safe fallbacks`) — documentation handoff commit prepared immediately above this baseline.
-- **Working Tree Policy:** App code (`src/`), tests (`src/__tests__/`), and `.env.local` untouched in this doc pass; `.env.local` and local verification/reference files stay untracked/gitignored.
-- **Verified `npm run verify` Output (at `73d973f`):**
+- **Previous Docs HEAD:** `3e80194` (`docs: add CLAUDE.md, SESSION_STATE.md, and DECISIONS.md for Claude handoff`) — current milestone commit (`fix(api): send JSON empty body on DELETE and fix AdminReports CSV refresh path`) verified cleanly on `main`.
+- **Working Tree Policy:** `.env.local` untouched and gitignored; local verification/reference files stay untracked/gitignored.
+- **Verified `npm run verify` Output:**
   - `npm run typecheck`: PASS (`tsc --noEmit`, `0` errors)
-  - `npm run test`: **9 / 9 suites passed, 30 / 30 tests passed** (`vitest run`, `jsdom` + mocked transport/`fake-indexeddb`)
-  - `npm run build` + `npm run verify:bundle`: **PASS** — Customer `/` initial bundle `333.97 KiB` raw | **`97.78 KiB` gzipped** (`limit 115.00 KiB`) | **`84.17 KiB` Brotli** (`limit 95.00 KiB`), `dexie` and `qrSvg.tsx` isolated to `delivery-*`, zero `ZodError`, zero external CDN URLs, `<meta name="referrer">` present, PWA shell assets verified.
+  - `npm run test`: **9 / 9 suites passed, 31 / 31 tests passed** (`vitest run`, `jsdom` + mocked transport/`fake-indexeddb`)
+  - `npm run build` + `npm run verify:bundle`: **PASS** — Customer `/` initial bundle `334.03 KiB` raw | **`97.80 KiB` gzipped** (`limit 115.00 KiB`) | **`84.11 KiB` Brotli** (`limit 95.00 KiB`), `dexie` and `qrSvg.tsx` isolated to `delivery-*`, zero `ZodError`, zero external CDN URLs, `<meta name="referrer">` present, PWA shell assets verified.
 - **Verified `node scripts/visual-qa.mjs` Output (from `0e21793`, no UI edits since):**
   - **33 / 33 screens PASS** against built `dist/` (`vite preview`) + mocked `/api/*` at `390×844` and `1366×768`: `0` `pageerror`, `0` `console.error`, `0` failed assets, `0` horizontal overflow, KDS zero-PII verified, all touch targets (`44px`/`56px`/`64px`/`72px`) verified.
 
@@ -26,7 +26,8 @@ Current handoff snapshot for Bangaru Vakili Frontend (`wtfear/BVR-Frontend`). Up
 - **F3:** Staff auth & `/pair` Crockford device pairing, Admin 2FA (`A-13`/`A-14`), `pin_change_required`, ST-13 Counter Live Board (`#26`–`#39`), `KOT_PRINT_ALERT` E26 fallback, verbal cancel gate, rider dispatch + `E5` custody, settlements, Quick OOS drawer, history.
 - **F4:** Delivery Boy PWA (`#40`–`#49`), `>= 56px` touch targets, orange hatched COD vs green Prepaid cards, pure-TS SVG QR (`qrSvg.tsx`), Dexie offline handover queue + `422 INVALID_OTP_CASH_RECORDED` & `409 ASSIGNMENT_REVOKED` recovery, zero-PII history.
 - **F5a & F5b:** Kitchen KDS Phase 2 (`>= 64px` actions, 5s `UNDO` packing guard, Web Audio chimes, `>= 72px` bilingual Telugu Cancel Alert Overlay) + 9-view Admin Console (`/admin/*` with radius zones, ASCII print config validation, DPDP lookup/`ANONYMIZE`, OTP-gated Recovery Codes).
-- **F6, F7 & Visual Polish:** 8-sector + PWA Vitest suite, `verify-bundle.mjs` gate, Network-First `public/sw.js`, brand icons, 33-screen Visual QA polish (`P1`/`P2`), responsive `BVR` mobile wordmark, checkout debounce guard, and `.env.local` KYC legal wiring (`73d973f`).
+- **F6, F7 & Visual Polish:** 8-sector + PWA Vitest suite, `verify-bundle.mjs` gate, Network-First `public/sw.js`, brand icons, 33-screen Visual QA polish (`P1`/`P2`), responsive `BVR` mobile wordmark, checkout debounce guard, and `.env.local` KYC legal wiring (`73d973f`), plus Claude Code handoff docs (`3e80194`).
+- **Backend CSRF & CSV Refresh Fixes:** Updated `apiClient.delete` to send `{}` (`Content-Type: application/json`) for Fastify CSRF/JSON body parity (`#20`, `#53`, `#56`, `#59`, `#62`, `#79`) and updated `AdminReportsPage.tsx` GST CSV `401` retry to call `POST /api/auth/staff/refresh` with `Content-Type: application/json` and `'{}'`, covered by new Vitest assertions (`31/31` passing).
 
 ---
 

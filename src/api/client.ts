@@ -273,7 +273,7 @@ export const apiClient = {
     apiRequest<T>(path, { ...options, method: 'PATCH', body }),
 
   delete: <T = void>(path: string, options?: Omit<ApiRequestOptions, 'method'>) =>
-    apiRequest<T>(path, { ...options, method: 'DELETE' }),
+    apiRequest<T>(path, { ...options, method: 'DELETE', body: options?.body ?? {} }),
 
   upload: <T>(
     path: string,

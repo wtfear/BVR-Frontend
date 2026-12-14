@@ -8,6 +8,7 @@ import { AdminCustomersPage } from '../portals/admin/AdminCustomersPage';
 import { AdminHealthSecurityPage } from '../portals/admin/AdminHealthSecurityPage';
 import { AdminMenuPage } from '../portals/admin/AdminMenuPage';
 import { AdminRefundsPage } from '../portals/admin/AdminRefundsPage';
+import { AdminReportsPage } from '../portals/admin/AdminReportsPage';
 import { AdminZonesPage } from '../portals/admin/AdminZonesPage';
 import { AdminProvider } from '../portals/admin/AdminContext';
 import { validatePrintSlipConfig } from '../portals/admin/adminUtils';
@@ -490,5 +491,71 @@ describe('Sector 8 — Admin Validation, Menu, Zones, Refunds & DPDP Erasure', (
       { staffAuth: true },
     );
     expect(await screen.findByText('BV8K-492M')).toBeInTheDocument();
+  });
+
+  it('AdminReportsPage GST CSV export (#74) retries after 401 by calling POST /api/auth/staff/refresh with JSON empty body', async () => {
+    vi.spyOn(apiClient, 'get').mockImplementation((path) => {
+      if (path.startsWith('/admin/reports/daily-ledger')) {
+        return Promise.resolve({ days: [], shift_discrepancies: [] });
+      }
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: vi.fn(() => 'blob:mock-gst-csv'),
+      revokeObjectURL: vi.fn(),
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    let exportCalls = 0;
+    const fetchSpy = vi.fn<typeof fetch>((input) => {
+      const url = String(input);
+      if (url.startsWith('/api/admin/reports/gst-export')) {
+        exportCalls += 1;
+        if (exportCalls === 1) {
+          return Promise.resolve(new Response('Unauthorized', { status: 401 }));
+        }
+        return Promise.resolve(
+          new Response('date_ist,total_paise\n2026-12-13,59800\n', {
+            status: 200,
+            headers: { 'Content-Type': 'text/csv' },
+          }),
+        );
+      }
+      if (url === '/api/auth/staff/refresh') {
+        return Promise.resolve(new Response('{"ok":true}', { status: 200 }));
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const user = userEvent.setup();
+    render(
+      <I18nProvider>
+        <AdminReportsPage />
+      </I18nProvider>,
+    );
+
+    const exportBtn = await screen.findByRole('button', { name: /Export GST CSV for CA \(#74\)/i });
+    await user.click(exportBtn);
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+    });
+
+    const [firstUrl] = fetchSpy.mock.calls[0] ?? [];
+    const [refreshUrl, refreshInit] = fetchSpy.mock.calls[1] ?? [];
+    const [retryUrl] = fetchSpy.mock.calls[2] ?? [];
+
+    expect(String(firstUrl)).toMatch(/^\/api\/admin\/reports\/gst-export\?/);
+    expect(refreshUrl).toBe('/api/auth/staff/refresh');
+    expect(refreshInit).toMatchObject({
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    expect(String(retryUrl)).toMatch(/^\/api\/admin\/reports\/gst-export\?/);
   });
 });
